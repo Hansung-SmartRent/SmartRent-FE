@@ -1,0 +1,118 @@
+export const BASE_URL = 'https://hansung-smartrent.duckdns.org';
+
+export function createApiClient({ getSession, saveSession, clearSession, fetchImpl = (...args) => fetch(...args), now = Date.now }) {
+  let refreshing = null;
+  let generation = 0;
+
+  async function send(path, { method = 'GET', body, params } = {}, token) {
+    const url = new URL(`${BASE_URL}${path}`);
+    Object.entries(params || {}).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== '') url.searchParams.append(key, String(value));
+    });
+    const headers = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const form = typeof FormData !== 'undefined' && body instanceof FormData;
+    if (body !== undefined && !form) headers['Content-Type'] = 'application/json';
+    const response = await fetchImpl(url.toString(), {
+      method, headers, body: body === undefined ? undefined : form ? body : JSON.stringify(body),
+    });
+    const json = response.status === 204 ? null : await response.json().catch(() => null);
+    if (!response.ok || json?.success === false) {
+      const error = new Error(json?.message || `요청에 실패했습니다. (${response.status})`);
+      error.status = response.status;
+      throw error;
+    }
+    return json?.data !== undefined ? json.data : json;
+  }
+
+  function tokens(data) {
+    if (!data?.accessToken || !data?.refreshToken || !data?.user || !Number.isFinite(data.accessTokenExpiresIn)) {
+      throw new Error('로그인 응답을 확인할 수 없습니다. 다시 로그인해 주세요.');
+    }
+    return { accessToken: data.accessToken, refreshToken: data.refreshToken, user: data.user,
+      accessTokenExpiresIn: data.accessTokenExpiresIn, accessTokenExpiresAt: now() + data.accessTokenExpiresIn * 1000 };
+  }
+
+  function invalidate() {
+    generation += 1;
+    refreshing = null;
+    clearSession();
+  }
+
+  function refresh() {
+    if (refreshing) return refreshing;
+    const version = generation;
+    const refreshToken = getSession()?.refreshToken;
+    const pending = (async () => {
+      try {
+        if (!refreshToken) throw new Error('다시 로그인해 주세요.');
+        const data = await send('/api/v1/auth/token/refresh', { method: 'POST', body: { refreshToken } });
+        if (version !== generation) throw new Error('로그인 상태가 변경되었습니다.');
+        const session = tokens(data);
+        saveSession(session);
+        return session.accessToken;
+      } catch (error) {
+        if (version === generation) invalidate();
+        throw error;
+      }
+    })();
+    refreshing = pending;
+    pending.finally(() => { if (refreshing === pending) refreshing = null; }).catch(() => {});
+    return pending;
+  }
+
+  async function request(path, options = {}) {
+    if (options.auth === false) return send(path, options);
+    const version = generation;
+    let session = getSession();
+    if (!session?.accessToken) throw new Error('로그인이 필요합니다.');
+    let token = session.accessToken;
+    if (session.accessTokenExpiresAt <= now()) token = await refresh();
+    if (version !== generation) throw new Error('로그인 상태가 변경되었습니다.');
+    const execute = () => send(path, { ...options, body: typeof options.body === 'function' ? options.body(getSession()) : options.body }, token);
+    try {
+      return await execute();
+    } catch (error) {
+      if (error.status !== 401 || version !== generation) throw error;
+      session = getSession();
+      token = session?.accessToken && session.accessToken !== token ? session.accessToken : await refresh();
+      if (version !== generation) throw new Error('로그인 상태가 변경되었습니다.');
+      try {
+        return await execute();
+      } catch (retryError) {
+        if (retryError.status === 401 && version === generation) invalidate();
+        throw retryError;
+      }
+    }
+  }
+
+  async function login(email, password) {
+    const version = ++generation;
+    refreshing = null;
+    const data = await send('/api/v1/auth/login', { method: 'POST', body: { email, password } });
+    if (version !== generation) throw new Error('로그인 상태가 변경되었습니다.');
+    saveSession(tokens(data));
+  }
+
+  async function logout() {
+    const version = generation;
+    try {
+      if (getSession()?.refreshToken) await request('/api/v1/auth/logout', {
+        method: 'POST', body: session => ({ refreshToken: session.refreshToken, ...(session.pushToken ? { pushToken: session.pushToken } : {}) }),
+      });
+    } finally {
+      if (version === generation) invalidate();
+    }
+  }
+
+  return { request, login, logout, invalidate };
+}
+
+let sessionStore;
+export function configureSession(store) { sessionStore = store; }
+export const client = createApiClient({
+  getSession: () => sessionStore?.get(),
+  saveSession: session => sessionStore?.save(session),
+  clearSession: () => sessionStore?.clear(),
+});
+export const request = (...args) => client.request(...args);
