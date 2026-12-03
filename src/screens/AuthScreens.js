@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
-import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import React, { useCallback, useRef, useState } from 'react';
+import { Alert, AppState, Pressable, StyleSheet, View } from 'react-native';
 import { Banner, Button, Card, Field, Lead, Screen, Segmented, StudentIdPicker, Title, Text } from '../design/components';
 import { colors as c } from '../design/tokens';
+import { useFocusEffect } from '@react-navigation/native';
 import { accountApi, apiError, updateMe } from '../api/accountApi';
 import { useApp } from '../state/AppProvider';
 
@@ -35,7 +36,74 @@ const s=StyleSheet.create({waitHeader:{height:64,marginTop:-12,justifyContent:'c
 function DemoResubmitScreen({navigation}){const{currentUser,run}=useApp();const[photo,setPhoto]=useState(null);if(!currentUser||currentUser.approval!=='rejected')return <Screen><Title>재제출</Title><Banner text="반려된 학생 계정에서 다시 제출할 수 있습니다."/></Screen>;return <Screen><Banner tone="warn" text={`반려 사유: ${currentUser.rejectReason||'정보를 다시 확인해 주세요.'}`}/><StudentIdPicker value={photo} onChange={setPhoto}/><Button title="관리자에게 다시 제출" disabled={!photo} onPress={()=>{run(s=>({...s,users:s.users.map(u=>u.id===currentUser.id?{...u,approval:'pending',studentIdPhoto:photo,rejectReason:''}:u)}));Alert.alert('재제출 완료','관리자가 다시 확인한 뒤 승인됩니다.');navigation.goBack();}}/></Screen>}
 // 직원이 관리자 권한을 요청한 뒤 기존 관리자가 승인하기 전까지 보는 화면
 // 뒤로 갈 곳이 없는 화면이라 기본 제목줄 대신 왼쪽 정렬 제목줄을 직접 그린다(아이폰 기본 제목줄은 제목을 가운데로만 둠)
-export function StaffWaitScreen(){const{currentUser,logout}=useApp();const rejected=currentUser?.approval==='rejected';return <Screen><View style={s.waitHeader}><Text style={s.waitHeaderText}>관리자 권한 요청</Text></View><Title subtitle={`${currentUser?.name||''} · ${currentUser?.department||''}`}>{rejected?'관리자 권한 요청 거절':'관리자 승인 대기 중'}</Title><Banner tone={rejected?'danger':undefined} text={rejected?(currentUser?.rejectReason||'기존 관리자가 요청을 거절했습니다.'):'기존 관리자가 요청을 승인하면 관리자 화면이 열립니다. 승인되면 다시 로그인하지 않아도 바로 바뀝니다.'}/><Button title="로그아웃" kind="secondary" onPress={()=>logout().catch(error=>Alert.alert('로그아웃',error.message))}/></Screen>;}
+export function StaffWaitScreen() {
+  const { state, currentUser, run, logout } = useApp();
+  const server = Boolean(state.accessToken);
+  const rejected = currentUser?.approval === 'rejected';
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const focused = useRef(null);
+  const pending = useRef(false);
+  const signingOut = useRef(false);
+
+  const checkStatus = useCallback(async (load = accountApi.getMe) => {
+    const focus = focused.current;
+    if (!focus || pending.current || signingOut.current) return;
+    pending.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const user = await load();
+      if (focused.current !== focus || signingOut.current) return;
+      if (user.role === 'ADMIN') {
+        await accountApi.refreshSession();
+      } else {
+        updateMe(run, user);
+      }
+    } catch (failure) {
+      if (focused.current === focus && !signingOut.current) setError(apiError(failure));
+    } finally {
+      pending.current = false;
+      if (focused.current) setBusy(false);
+    }
+  }, [run]);
+
+  useFocusEffect(useCallback(() => {
+    if (!server) return;
+    focused.current = {};
+    setBusy(pending.current);
+    void checkStatus();
+    const interval = setInterval(() => {
+      if (AppState.currentState === 'active') void checkStatus();
+    }, 30000);
+    const foreground = AppState.addEventListener('change', next => {
+      if (next === 'active') void checkStatus();
+    });
+    return () => {
+      focused.current = null;
+      clearInterval(interval);
+      foreground.remove();
+    };
+  }, [server, checkStatus]));
+
+  const signOut = async () => {
+    if (signingOut.current) return;
+    signingOut.current = true;
+    try { await logout(); }
+    catch (failure) { Alert.alert('로그아웃', apiError(failure)); }
+    finally { signingOut.current = false; }
+  };
+
+  return <Screen>
+    <View style={s.waitHeader}><Text style={s.waitHeaderText}>관리자 권한 요청</Text></View>
+    <Title subtitle={[currentUser?.name, currentUser?.department].filter(Boolean).join(' · ')}>{rejected ? '관리자 권한 요청 거절' : '관리자 승인 대기 중'}</Title>
+    <Banner tone={rejected ? 'danger' : undefined} text={rejected ? (currentUser?.rejectReason || '기존 관리자가 요청을 거절했습니다.') : '기존 관리자가 요청을 승인하면 다시 로그인하지 않아도 관리자 화면이 열립니다.'}/>
+    {error ? <Banner tone="danger" text={error}/> : null}
+    {server && rejected ? <Button title="다시 요청하기" disabled={busy} onPress={() => checkStatus(accountApi.requestStaffApproval)}/> : null}
+    {server ? <Button title="상태 새로고침" kind="secondary" disabled={busy} onPress={() => checkStatus()}/> : null}
+    <Button title="로그아웃" kind="secondary" onPress={signOut}/>
+  </Screen>;
+}
 
 export function SignupScreen(props) {
   if (props.route?.params?.demo) return <DemoSignupScreen {...props}/>;
@@ -60,6 +128,9 @@ function useCode(email, purpose) {
 }
 
 function ServerSignupScreen() {
+  const [kind, setKind] = useState('student');
+  const [department, setDepartment] = useState('');
+  const staff = kind === 'staff';
   const [email, setEmail] = useState(''), [code, setCode] = useState('');
   const [name, setName] = useState(''), [studentNumber, setStudentNumber] = useState('');
   const [password, setPassword] = useState(''), [confirmation, setConfirmation] = useState('');
@@ -67,25 +138,28 @@ function ServerSignupScreen() {
   const { sent, send, sending } = useCode(email, 'SIGNUP');
   const signup = async () => {
     if (busy || !sent) return;
-    if (!/^\d{6}$/.test(code) || password.length < 8 || password !== confirmation || !name.trim() || !/^\d{7,12}$/.test(studentNumber) || !photo) {
+    if (!/^\d{6}$/.test(code) || password.length < 8 || password !== confirmation || !name.trim() || (staff ? !department.trim() : !/^\d{7,12}$/.test(studentNumber) || !photo)) {
       Alert.alert('가입 정보를 확인해 주세요.'); return;
     }
     setBusy(true);
-    try { await accountApi.signup({ email: sent.email, code, password }, photo, { name: name.trim(), studentNumber }); }
-    catch (error) { Alert.alert('가입 또는 학생증 제출 실패', apiError(error)); }
+    const credentials = { email: sent.email, code, password };
+    try {
+      if (staff) await accountApi.signupStaff({ ...credentials, name: name.trim(), department: department.trim() });
+      else await accountApi.signup(credentials, photo, { name: name.trim(), studentNumber });
+    } catch (error) { Alert.alert(staff ? '직원 가입 실패' : '가입 또는 학생증 제출 실패', apiError(error)); }
     finally { setBusy(false); }
   };
   return <Screen>
-    <Segmented accessibilityLabel="가입 종류" options={[{value:'student',label:'학생'},{value:'staff',label:'직원(관리자)'}]} value="student" onChange={kind=>{if(kind==='staff') Alert.alert('준비 중');}}/>
+    <Segmented accessibilityLabel="가입 종류" options={[{value:'student',label:'학생'},{value:'staff',label:'직원(관리자)'}]} value={kind} onChange={next => { if (!busy) setKind(next); }}/>
     <Field label="학교 이메일" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none"/>
     <Button title="인증 코드 발급" onPress={send} disabled={sending || busy} kind="secondary"/>
     {sent ? <Field label="6자리 인증 코드" note={`만료 시각 ${new Date(sent.expiresAt).toLocaleTimeString('ko-KR', { timeZone: 'Asia/Seoul' })}`} value={code} onChangeText={setCode} keyboardType="number-pad" maxLength={6}/> : null}
-    <Field label="이름" value={name} onChangeText={setName}/>
-    <Field label="학번" value={studentNumber} onChangeText={setStudentNumber} keyboardType="number-pad"/>
-    <Field label="비밀번호" value={password} onChangeText={setPassword} secureTextEntry/>
+    <Field label="이름" value={name} onChangeText={setName} maxLength={staff ? 30 : undefined}/>
+    {staff ? <Field label="소속" value={department} onChangeText={setDepartment} maxLength={50} placeholder="예: 공학관 기자재실"/> : <Field label="학번" value={studentNumber} onChangeText={setStudentNumber} keyboardType="number-pad"/>}
+    <Field label="비밀번호" value={password} onChangeText={setPassword} maxLength={64} secureTextEntry/>
     <Field label="비밀번호 확인" value={confirmation} onChangeText={setConfirmation} secureTextEntry/>
-    <StudentIdPicker value={photo} onChange={setPhoto}/>
-    <Button title="가입 및 학생증 제출" disabled={!sent || busy} onPress={signup}/>
+    {!staff ? <StudentIdPicker value={photo} onChange={setPhoto}/> : null}
+    <Button title={staff ? "직원 가입 및 관리자 권한 요청" : "가입 및 학생증 제출"} disabled={!sent || busy} onPress={signup}/>
   </Screen>;
 }
 
