@@ -87,13 +87,16 @@ export function createApiClient({ getSession, saveSession, clearSession, fetchIm
     }
   }
 
-  async function login(email, password) {
+  async function authenticate(path, body) {
     const version = ++generation;
     refreshing = null;
-    const data = await send('/api/v1/auth/login', { method: 'POST', body: { email, password } });
+    const data = await send(path, { method: 'POST', body });
     if (version !== generation) throw new Error('로그인 상태가 변경되었습니다.');
     saveSession(tokens(data));
   }
+
+  const login = (email, password) => authenticate('/api/v1/auth/login', { email, password });
+  const signupStaff = credentials => authenticate('/api/v1/auth/signup/staff', credentials);
 
   async function logout() {
     const version = generation;
@@ -120,7 +123,7 @@ export function createApiClient({ getSession, saveSession, clearSession, fetchIm
     }
   }
 
-  return { request, login, logout, invalidate, signup };
+  return { request, login, logout, invalidate, signup, signupStaff, refresh };
 }
 
 let sessionStore;

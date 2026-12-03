@@ -119,3 +119,26 @@ test('signup keeps the account session when the subsequent ID upload fails', asy
   await assert.rejects(t.client.signup({}, () => { throw error; }), error);
   assert.equal(t.state().accessToken, 'access-2');
 });
+
+test('staff signup sends staff fields and saves tokens without a student-ID upload', async () => {
+  const user = { id: 27, role: 'STAFF', approval: 'PENDING', department: '기자재실' };
+  const t = await setup(() => ok({ ...auth(2), user }), null);
+  const body = { email: 'staff@example.test', code: '123456', password: 'test-only', name: '직원', department: user.department };
+  await t.client.signupStaff(body);
+  assert.equal(t.calls.length, 1);
+  assert.equal(t.calls[0].path, '/api/v1/auth/signup/staff');
+  assert.equal(t.calls[0].headers.Authorization, undefined);
+  assert.deepEqual(JSON.parse(t.calls[0].body), body);
+  assert.deepEqual(t.state().user, user);
+});
+
+test('approval can refresh an unexpired staff session and subsequent requests use the admin token', async () => {
+  const user = { id: 1, role: 'STAFF', approval: 'PENDING' };
+  const t = await setup(call => call.path.endsWith('/refresh') ? ok(auth(2)) : ok(null), { ...auth(1), user, accessTokenExpiresAt: 999999 });
+  await Promise.all([t.client.refresh(), t.client.refresh()]);
+  assert.equal(t.calls.length, 1);
+  assert.deepEqual(JSON.parse(t.calls[0].body), { refreshToken: 'refresh-1' });
+  assert.equal(t.state().user.role, 'ADMIN');
+  await t.client.request('/api/v1/admin/summary');
+  assert.equal(t.calls[1].headers.Authorization, 'Bearer access-2');
+});

@@ -27,6 +27,9 @@ export const accountApi = {
   emailCode: (email, purpose) => send('POST', '/auth/email-codes', { email, purpose }, purpose === 'EMAIL_CHANGE'),
   signup: (credentials, photo, fields) => client.signup(credentials, async sendWithToken =>
     sendWithToken(api + me + '/student-id', { method: 'POST', body: await imageForm(photo, fields) })),
+  signupStaff: credentials => client.signupStaff(credentials),
+  requestStaffApproval: () => send('POST', me + '/staff-request'),
+  refreshSession: () => client.refresh(),
   resetPassword: body => send('POST', '/auth/password/reset', body, false),
   getMe: () => get(me),
   studentId: async (photo, fields) => send('POST', me + '/student-id', await imageForm(photo, fields)),
