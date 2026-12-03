@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1067692563968",
+    "project_id": "smartrent-e9f21",
+    "storage_bucket": "smartrent-e9f21.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1067692563968:android:3a2882ad9548a8e07b02e5",
+        "android_client_info": {
+          "package_name": "kr.ac.hansung.smartrent"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyALdoiplpn-WWvue9xkHsTQYnfqWxA-leo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
