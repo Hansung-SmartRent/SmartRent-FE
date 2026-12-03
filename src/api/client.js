@@ -20,6 +20,7 @@ export function createApiClient({ getSession, saveSession, clearSession, fetchIm
     if (!response.ok || json?.success === false) {
       const error = new Error(json?.message || `요청에 실패했습니다. (${response.status})`);
       error.status = response.status;
+      error.errorCode = json?.errorCode;
       throw error;
     }
     return json?.data !== undefined ? json.data : json;
@@ -105,7 +106,21 @@ export function createApiClient({ getSession, saveSession, clearSession, fetchIm
     }
   }
 
-  return { request, login, logout, invalidate };
+  async function signup(credentials, submitStudentId) {
+    const version = ++generation;
+    refreshing = null;
+    const data = await send('/api/v1/auth/signup', { method: 'POST', body: credentials });
+    if (version !== generation) throw new Error('로그인 상태가 변경되었습니다.');
+    const session = tokens(data);
+    let user;
+    try {
+      user = await submitStudentId((path, options) => send(path, options, session.accessToken));
+    } finally {
+      if (version === generation) saveSession({ ...session, user: user || session.user });
+    }
+  }
+
+  return { request, login, logout, invalidate, signup };
 }
 
 let sessionStore;

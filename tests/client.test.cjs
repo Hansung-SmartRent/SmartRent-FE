@@ -100,3 +100,22 @@ test('multipart request keeps FormData and lets fetch supply the boundary', asyn
   assert.equal(t.calls[0].body, body);
   assert.equal(t.calls[0].headers['Content-Type'], undefined);
 });
+
+test('signup submits the student ID with its new bearer and saves the returned user', async () => {
+  const pending = { id: 1, role: 'STUDENT', approval: 'PENDING' };
+  const t = await setup((call, n) => n === 1 ? ok(auth(2)) : ok(pending), null);
+  await t.client.signup({ email: 'student@hansung.ac.kr', code: '123456', password: 'test-only' }, send => {
+    assert.equal(t.state(), null);
+    return send('/api/v1/users/me/student-id', { method: 'POST', body: new FormData() });
+  });
+  assert.equal(t.calls[0].path, '/api/v1/auth/signup');
+  assert.equal(t.calls[1].headers.Authorization, 'Bearer access-2');
+  assert.deepEqual(t.state().user, pending);
+});
+
+test('signup keeps the account session when the subsequent ID upload fails', async () => {
+  const t = await setup(() => ok(auth(2)), null);
+  const error = new Error('upload failed');
+  await assert.rejects(t.client.signup({}, () => { throw error; }), error);
+  assert.equal(t.state().accessToken, 'access-2');
+});
