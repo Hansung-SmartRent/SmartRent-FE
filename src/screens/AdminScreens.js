@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import { Alert, Image, Pressable, StyleSheet, View } from 'react-native';
 import { adminApi } from '../api/adminApi';
 import { Banner, BellButton, Button, Card, CheckRow, Chip, ClockField, Collapse, confirm, DateField, Empty, EquipmentImage, Field, formatDate, formatDay, formatTime, formatWhen, Lead, LinkRow, List, ListLine, MoreToggle, Pill, ScanSheet, Screen, Section, Segmented, SelectField, Sheet, statusLabel, statusTone, Text, TimeRangeField, Title } from '../design/components';
@@ -9,14 +10,24 @@ import { useApp } from '../state/AppProvider';
 const hasText=v=>!!String(v||'').trim();
 const getToken=(state,currentUser)=>state?.accessToken||state?.token||currentUser?.accessToken||currentUser?.token||null;
 
-export function AdminDashboard({navigation}){const{state,policy}=useApp();const broken=state.bookings.filter(b=>b.brokenReported&&policy.HELD.includes(b.status));const unanswered=[...state.inquiries.map(x=>({...x,kind:'문의',type:'inquiries'})),...state.purchases.map(x=>({...x,kind:'구매 요청',type:'purchases'}))].filter(x=>!x.response);const who=id=>state.users.find(u=>u.id===id)?.name||'탈퇴 회원';const pending=state.users.filter(u=>u.role==='student'&&u.approval==='pending');const staffReq=state.users.filter(u=>u.role==='staff'&&u.approval==='pending');const pickup=state.bookings.filter(b=>b.status==='RESERVED');const modelName=b=>state.models.find(m=>m.id===b.modelId)?.name;const[showAll,setShowAll]=useState(false);
-  const items=[
-    ...broken.map(b=>({key:'broken-'+b.id,title:`${modelName(b)} · 파손 신고`,subtitle:`${who(b.userId)} · ${b.brokenNote||'내용 없음'}`,tone:'danger',go:()=>navigation.navigate('AdminHandoff',{bookingId:b.id})})),
-    ...pickup.map(b=>({key:'pick-'+b.id,title:`${modelName(b)} · 예약자 수령 대기`,subtitle:`${who(b.userId)} · ${formatWhen(b,'start')}`,go:()=>navigation.navigate('AdminHandoff',{bookingId:b.id})})),
-    ...staffReq.map(u=>({key:'staff-'+u.id,title:`${u.name} · 관리자 권한 요청`,subtitle:u.department,tone:'warn',go:()=>navigation.navigate('AdminStaff')})),
-    ...pending.map(u=>({key:'user-'+u.id,title:`${u.name} · 학생증 승인`,subtitle:u.studentNumber,go:()=>navigation.navigate('AdminStudentDetail',{userId:u.id})})),
-    ...unanswered.map(x=>({key:'req-'+x.id,title:x.title,subtitle:`${x.kind} 답변 대기 · ${who(x.userId)}`,go:()=>navigation.navigate('AdminRequests',{type:x.type})})),
-  ];return <Screen><Title subtitle="모든 장소의 운영 현황" right={<BellButton onPress={()=>navigation.navigate('Notifications')}/>}>관리자 홈</Title><View style={s.actionRow}>{[['현장 대여 처리','예약 없이 온 학생에게 바로 빌려줍니다','bag-check-outline',()=>navigation.navigate('AdminWalkIn')],['반납 처리','기기를 찍거나 고유 번호로 찾습니다','arrow-undo-outline',()=>navigation.navigate('AdminReturnLookup',{mode:'return'})]].map(([title,text,icon,go])=><Pressable key={title} accessibilityRole="button" accessibilityLabel={title} onPress={go} android_ripple={{color:'rgba(255,255,255,0.24)'}} style={({pressed})=>[s.action,pressed&&s.actionPressed]}><View style={s.actionIcon}><Ionicons name={icon} size={22} color="#fff"/></View><View style={s.actionBody}><Text style={s.actionTitle}>{title}</Text><Text style={s.actionText}>{text}</Text></View></Pressable>)}</View><View style={s.statusCard}>{[['학생증 승인 대기',pending.length,'AdminStudents',{approval:'pending'}],['예약자 대여 처리',pickup.length,'AdminRentals',{status:'RESERVED'}],['대여 중',state.bookings.filter(b=>b.status==='RENTING').length,'AdminRentals',{status:'RENTING'}]].map(([label,n,route,params],k)=><Pressable key={label} accessibilityRole="button" accessibilityLabel={`${label} ${n}건 보기`} onPress={()=>navigation.navigate(route,{...params,at:Date.now()})} android_ripple={{color:c.softPress}} style={({pressed})=>[s.statusCell,k>0&&s.statusLine,pressed&&s.statusPressed]}><Text style={[s.statusNumber,!n&&s.statusZero]}>{n}</Text><Text style={s.statusLabel}>{label}</Text></Pressable>)}</View><Section title="우선 처리"><Lead>급한 순서로 3건을 먼저 보여 줍니다.</Lead><List>{items.slice(0,3).map(x=><LinkRow key={x.key} title={x.title} subtitle={x.subtitle} tone={x.tone} onPress={x.go}/>)}{items.length>3?<Collapse key="more" noDivider open={showAll}>{items.slice(3).map(x=><React.Fragment key={x.key}><ListLine/><LinkRow title={x.title} subtitle={x.subtitle} tone={x.tone} onPress={x.go}/></React.Fragment>)}</Collapse>:null}{!items.length?<Empty title="처리 대기 항목이 없습니다"/>:null}</List>{items.length>3?<MoreToggle open={showAll} count={items.length-3} onPress={()=>setShowAll(v=>!v)}/>:null}</Section><Section title="운영 도구"><List>{[['알림 관리','AdminNotices'],['문의 답변','AdminRequests',unanswered.length?`답변 대기 ${unanswered.length}건`:null],['운영일·시간 변경','AdminOperations'],['관리 기록','AdminAudit'],['이용 통계','AdminStats']].map(([label,route,sub])=><LinkRow key={route} title={label} subtitle={sub||undefined} onPress={()=>navigation.navigate(route)}/>)}</List></Section></Screen>}
+export function AdminDashboard({navigation}) {
+  const {state}=useApp();
+  const [summary,setSummary]=useState(null),[error,setError]=useState(''),[reload,setReload]=useState(0);
+  useFocusEffect(useCallback(()=>{
+    let active=true;
+    setError('');setSummary(null);
+    adminApi.getSummary(getToken(state)).then(data=>{if(active)setSummary(data);}).catch(e=>{if(active)setError(e.message);});
+    return ()=>{active=false;};
+  },[state?.user?.id,reload]));
+  return <Screen><Title subtitle="모든 장소의 운영 현황" right={<BellButton onPress={()=>navigation.navigate('Notifications')}/>}>관리자 홈</Title>
+    <View style={s.actionRow}>{[['현장 대여 처리','예약 없이 온 학생에게 바로 빌려줍니다','bag-check-outline','AdminWalkIn'],['반납 처리','기기를 찍거나 고유 번호로 찾습니다','arrow-undo-outline','AdminReturnLookup']].map(([title,text,icon,route])=><Pressable key={route} accessibilityRole="button" accessibilityLabel={title} onPress={()=>navigation.navigate(route)} style={({pressed})=>[s.action,pressed&&s.actionPressed]}><View style={s.actionIcon}><Ionicons name={icon} size={22} color="#fff"/></View><View style={s.actionBody}><Text style={s.actionTitle}>{title}</Text><Text style={s.actionText}>{text}</Text></View></Pressable>)}</View>
+    {error?<><Banner tone="danger" text={error}/><Button title="다시 불러오기" onPress={()=>setReload(n=>n+1)}/></>:!summary?<Lead>운영 현황을 불러오는 중입니다.</Lead>:<>
+      <View style={s.statusCard}>{[['학생증 승인 대기',summary.pendingStudents,'AdminStudents',{approval:'pending'}],['예약자 대여 처리',summary.pickupWaiting,'AdminRentals',{status:'RESERVED'}],['대여 중',summary.renting,'AdminRentals',{status:'RENTING'}]].map(([label,n,route,params],k)=><Pressable key={label} accessibilityRole="button" accessibilityLabel={`${label} ${n}건 보기`} onPress={()=>navigation.navigate(route,{...params,at:Date.now()})} style={[s.statusCell,k>0&&s.statusLine]}><Text style={[s.statusNumber,!n&&s.statusZero]}>{n}</Text><Text style={s.statusLabel}>{label}</Text></Pressable>)}</View>
+      <Section title="우선 처리"><List>{(summary.priorities||[]).map((item,index)=><View key={`${item.type}-${item.targetId}-${index}`}><Text>{item.title}</Text>{item.subtitle?<Text>{item.subtitle}</Text>:null}</View>)}{!summary.priorities?.length?<Empty title="처리 대기 항목이 없습니다"/>:null}</List></Section>
+    </>}
+    <Section title="운영 도구"><List>{[['알림 관리','AdminNotices'],['문의 답변','AdminRequests'],['운영일·시간 변경','AdminOperations'],['관리 기록','AdminAudit'],['이용 통계','AdminStats']].map(([label,route])=><LinkRow key={route} title={label} onPress={()=>navigation.navigate(route)}/>)}</List></Section>
+  </Screen>;
+}
 
 const ADMIN_STATUS={...statusLabel,RESERVED:'예약자 수령 대기',WAITING:'앞 사용자 반납 대기'};
 

@@ -1,38 +1,4 @@
-const BASE_URL = 'https://hansung-smartrent.duckdns.org';
-
-async function request(path, { method = 'GET', token, body, params } = {}) {
-  const url = new URL(`${BASE_URL}${path}`);
-  if (params) {
-    Object.entries(params).forEach(([key, value]) => {
-      if (value !== undefined && value !== null && value !== '') {
-        url.searchParams.append(key, String(value));
-      }
-    });
-  }
-
-  const headers = {};
-  if (token) headers.Authorization = `Bearer ${token}`;
-
-  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
-  if (!isFormData && body !== undefined) {
-    headers['Content-Type'] = 'application/json';
-  }
-
-  const res = await fetch(url.toString(), {
-    method,
-    headers,
-    body: body === undefined ? undefined : isFormData ? body : JSON.stringify(body),
-  });
-
-  if (res.status === 204) return null;
-
-  const json = await res.json().catch(() => null);
-  if (!res.ok || (json && json.success === false)) {
-    throw new Error(json?.message || `요청에 실패했습니다. (${res.status})`);
-  }
-
-  return json?.data !== undefined ? json.data : json;
-}
+import { request } from './client';
 
 export const adminApi = {
   // 대시보드 · 대여 조회
