@@ -8,6 +8,12 @@ import { useApp } from '../state/AppProvider';
 
 const loadRenting = () => accountApi.rentals('RENTING');
 const loadReserved = () => accountApi.rentals('RESERVED');
+const approvalLabels = {
+  approved: { text: '승인', tone: 'good' },
+  pending: { text: '학생증 승인 대기', tone: 'neutral' },
+  rejected: { text: '반려', tone: 'orange' },
+  none: { text: '학생증 미제출', tone: 'muted' },
+};
 
 export default function MyPageScreen({ navigation }) {
   const { state, currentUser: sessionUser, run, logout, policy } = useApp();
@@ -18,6 +24,7 @@ export default function MyPageScreen({ navigation }) {
   const renting = useAccountQuery(loadRenting, studentId);
   const reserved = useAccountQuery(loadReserved, studentId);
   const currentUser = server ? screenProfile(state.user) : sessionUser;
+  const approvalLabel = approvalLabels[currentUser.approval];
   const [withdrawing, setWithdrawing] = React.useState(false);
   React.useEffect(() => { if (query.data) updateMe(run, query.data); }, [query.data, run]);
   const warning = server ? currentUser.activeWarningCount : policy.activeWarnings(state,currentUser.id).length;
@@ -36,7 +43,7 @@ export default function MyPageScreen({ navigation }) {
     });
   };
   return <Screen><Title subtitle="계정과 알림, 대여 기록을 관리하세요.">마이페이지</Title><ErrorBanner/>{[query,renting,reserved].filter(result=>result.error).map((result,index)=><Banner key={index} tone="danger" text={result.error}/>)}
-    <Card style={s.profile} accessibilityLabel="내 정보" onPress={()=>navigation.navigate('Profile')}><Avatar user={currentUser} size={48}/><View style={s.profileText}><View style={s.nameRow}><Text style={s.name} numberOfLines={1}>{currentUser.name}</Text><Pill text={currentUser.approval==='approved'?'승인':currentUser.approval==='pending'?'학생증 승인 대기':'반려'} tone={currentUser.approval==='approved'?'good':currentUser.approval==='pending'?'neutral':'orange'}/></View><Text style={s.meta}>{currentUser.role==='admin'?'관리자':currentUser.studentNumber||currentUser.email}</Text></View><Ionicons name="chevron-forward" size={18} color={c.muted}/></Card>
+    <Card style={s.profile} accessibilityLabel="내 정보" onPress={()=>navigation.navigate('Profile')}><Avatar user={currentUser} size={48}/><View style={s.profileText}><View style={s.nameRow}><Text style={s.name} numberOfLines={1}>{currentUser.name}</Text>{approvalLabel ? <Pill {...approvalLabel}/> : null}</View><Text style={s.meta}>{currentUser.role==='admin'?'관리자':currentUser.studentNumber||currentUser.email}</Text></View><Ionicons name="chevron-forward" size={18} color={c.muted}/></Card>
     {currentUser.role==='student'&&currentUser.approval==='pending'?<Card style={s.approval}><View style={s.approvalHead}><Ionicons name="time-outline" size={20} color={c.primary}/><Text style={s.approvalTitle}>학생증 승인 대기 중</Text></View><Text style={s.approvalText}>관리자가 제출한 학생증을 확인하면 대여를 신청할 수 있습니다. 승인되면 알림으로 알려 드립니다.</Text></Card>:null}
     {currentUser.role==='student'&&currentUser.approval==='rejected'?<Card style={[s.approval,s.approvalRejected]}><View style={s.approvalHead}><Ionicons name="alert-circle-outline" size={20} color={c.orange}/><Text style={s.approvalTitle}>학생증이 반려되었습니다</Text></View><Text style={s.approvalText}>사유: {currentUser.rejectReason||'정보를 다시 확인해 주세요.'}</Text><Button title="학생증 다시 제출" compact onPress={()=>navigation.navigate('Resubmit')}/></Card>:null}
     {currentUser.role==='student'?<Section title="내 이용 현황"><Card style={s.metrics}><View style={s.metric}><Text style={s.metricValue}>{server ? (renting.data?.length ?? '–') : own.filter(b=>policy.HELD.includes(b.status)).length}</Text><Text style={s.metricLabel}>대여 중</Text></View><View style={s.metric}><Text style={s.metricValue}>{server ? (reserved.data?.length ?? '–') : own.filter(b=>b.status==='RESERVED').length}</Text><Text style={s.metricLabel}>예약</Text></View><View style={s.metric}><Text style={s.metricValue}>{warning}</Text><Text style={s.metricLabel}>유효 경고</Text></View></Card></Section>:null}

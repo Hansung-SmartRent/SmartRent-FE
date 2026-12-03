@@ -5,6 +5,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import {colors as c} from '../design/tokens';
 import {accountApi, apiError, screenProfile, updateMe, useAccountQuery} from '../api/accountApi';
+import { notificationDestination } from '../state/notificationDestination';
 import {useApp} from '../state/AppProvider';
 function RequestScreen({ type }) {
   const { state, currentUser, run, policy } = useApp();
@@ -109,9 +110,11 @@ function ServerNotificationsScreen({ navigation }) {
     try {
       if (!notification) { await accountApi.readAll(); query.reload(); return; }
       if (!notification.read) { await accountApi.read(notification.id); query.reload(); }
-      if (currentUser.role === 'student' && notification.relatedId != null) {
-        const route = { WARNING: 'Warnings', INQUIRY: 'Inquiry', PURCHASE_REQUEST: 'Purchase' }[notification.relatedType];
-        if (route) navigation.navigate(route);
+      const destination = notificationDestination(currentUser.role, notification);
+      if (destination?.screen === 'AdminRequests') {
+        navigation.push(destination.screen, destination.params);
+      } else if (destination) {
+        navigation.navigate(destination.screen, destination.params);
       }
     } catch (error) { Alert.alert('알림 읽음 처리 실패', apiError(error)); }
     finally { setBusy(false); }
