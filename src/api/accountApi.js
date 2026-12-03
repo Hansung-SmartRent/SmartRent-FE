@@ -47,6 +47,7 @@ export const accountApi = {
   warnings: () => get(me + '/warnings'),
   listRequests: type => get(`/${type}/me`),
   createRequest: (type, body) => send('POST', `/${type}`, body),
+  holidays: (from, to) => get('/holidays', { from, to }),
   notices: () => get('/notices', { page: 0, size: 20 }),
 };
 
