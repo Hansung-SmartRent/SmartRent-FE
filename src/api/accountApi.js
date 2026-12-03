@@ -23,6 +23,7 @@ async function imageForm(image, fields = {}) {
 }
 
 export const accountApi = {
+  registerPushToken: token => send('PUT', me + '/push-token', { token, platform: 'ANDROID' }),
   emailCode: (email, purpose) => send('POST', '/auth/email-codes', { email, purpose }, purpose === 'EMAIL_CHANGE'),
   signup: (credentials, photo, fields) => client.signup(credentials, async sendWithToken =>
     sendWithToken(api + me + '/student-id', { method: 'POST', body: await imageForm(photo, fields) })),
