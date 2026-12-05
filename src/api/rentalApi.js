@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Platform } from 'react-native';
 
 import { request as clientRequest } from './client';
 
@@ -27,6 +28,18 @@ const ERROR_TEXT = {
 
 export const rentalApi = {
   getModels: (token, params) => request('/models', { token, params }),
+  getUnitByCode: (token, code) => request(`/units/by-code/${encodeURIComponent(code)}`, { token }),
+  recommend: (token, purpose) => request('/recommendations', { method: 'POST', token, body: { purpose } }),
+  recognizePhoto: async (token, image) => {
+    const form = new FormData();
+    if (Platform.OS === 'web') {
+      const file = image.file || await (await fetch(image.uri)).blob();
+      form.append('image', file, image.fileName || file.name || (image.mimeType === 'image/png' ? 'image.png' : 'image.jpg'));
+    } else {
+      form.append('image', { uri: image.uri, type: image.mimeType || 'image/jpeg', name: image.fileName || (image.mimeType === 'image/png' ? 'image.png' : 'image.jpg') });
+    }
+    return request('/models/recognition', { method: 'POST', token, body: form });
+  },
   getModel: (token, id) => request(`/models/${id}`, { token }),
   getAvailability: (token, id, date) => request(`/models/${id}/availability`, { token, params: { date } }),
   getHolidays: (token, from, to) => request('/holidays', { token, params: { from, to } }),

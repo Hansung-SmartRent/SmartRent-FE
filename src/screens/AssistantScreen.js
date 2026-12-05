@@ -6,6 +6,7 @@ import { Card, EquipmentImage, ErrorBanner, Text } from '../design/components';
 import { colors as c } from '../design/tokens';
 import { FONT } from '../design/fonts';
 import { useApp } from '../state/AppProvider';
+import { getToken, rentalApi } from '../api/rentalApi';
 
 // 아바타는 가운데 로봇 그림을 동그라미 안에 얼굴이 보이게 넣은 것(날아간 로봇이 도착한 모습과 같다).
 const AVATAR = 32; const CROP = { width: 44, height: 37, left: -6, top: 1 };
@@ -36,7 +37,8 @@ function TypingBubble() {
 }
 
 export default function AssistantScreen({ navigation }) {
-  const { state } = useApp();
+  const { state, currentUser } = useApp();
+  const token = getToken(state, currentUser);
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [typing, setTyping] = useState(false);
@@ -89,7 +91,19 @@ export default function AssistantScreen({ navigation }) {
       Animated.timing(flyP, { toValue: 1, duration: 520, easing: Easing.bezier(0.33, 0, 0.2, 1), useNativeDriver: false }).start(() => setFly(null));
     }));
   };
-  const send = (question) => {
+  const send = async (question) => {
+    if (token) {
+      setMessages(prev => [...prev, { role: 'me', text: question, models: [] }]);
+      setInput(''); setTyping(true);
+      try {
+        const data = await rentalApi.recommend(token, question);
+        const models = (data?.items || []).map(item => ({ id: item.modelId, name: item.name, purpose: item.reason, category: '' }));
+        setMessages(prev => [...prev, { role: 'bot', text: models.length ? '추천 기자재를 골랐습니다. 눌러서 자세히 볼 수 있습니다.' : '추천할 기자재를 찾지 못했습니다.', models }]);
+      } catch (error) {
+        setMessages(prev => [...prev, { role: 'bot', text: error.code === 'AI_UNAVAILABLE' || error.status === 503 ? '잠시 뒤 다시 시도해 주세요' : error.message, models: [] }]);
+      } finally { setTyping(false); setTimeout(() => scroller.current?.scrollToEnd({ animated: true }), 60); }
+      return;
+    }
     const q = question.toLowerCase();
     const matched = keywords.filter(([k]) => q.includes(k)).map(([, v]) => v);
     const ranked = state.models.filter(m => !m.archived && matched.some(word => `${m.category} ${m.name} ${m.purpose}`.includes(word))).slice(0, 3);
