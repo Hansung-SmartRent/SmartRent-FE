@@ -74,7 +74,7 @@ export default function ScanScreen({ navigation, route }) {
           {matches.length
             ? <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled style={s.dropdownScroll}>
                 {matches.map(m => <Pressable key={m.id} accessibilityRole="button" accessibilityLabel={`${m.name} 상세 보기`} onPress={() => open(m)} android_ripple={{ color: c.softPress }} style={({ pressed }) => [s.row, pressed && s.rowPressed]}>
-                  <EquipmentImage model={m} style={s.rowImage} />
+                  <EquipmentImage model={m} uri={server ? m.thumbnailUrl : undefined} style={s.rowImage} />
                   <View style={s.rowText}>
                     <Text style={s.rowCategory}>{m.category}</Text>
                     <Text style={s.rowName} numberOfLines={1}>{m.name}</Text>
@@ -119,7 +119,7 @@ export function PhotoResultScreen({ navigation, route }) {
     <Section title="비슷한 기자재">
       {loading ? <Text>불러오는 중입니다</Text> : error ? <Text>{error}</Text> : !picks.length ? <Text>사진과 비슷한 기자재를 찾지 못했어요</Text> : null}
       <Card style={s.resultCard}>{picks.map((m, i) => <Pressable key={m.id} accessibilityRole="button" accessibilityLabel={`${m.name} 상세 보기`} onPress={() => navigation.navigate('Detail', { modelId: m.id })} android_ripple={{ color: c.softPress }} style={({ pressed }) => [s.row, i === picks.length - 1 && s.rowLast, pressed && s.rowPressed]}>
-        <EquipmentImage model={token ? { ...m, imageUrl: m.thumbnailUrl } : m} style={s.resultImage} />
+        <EquipmentImage model={m} uri={token ? m.thumbnailUrl : undefined} style={s.resultImage} />
         <View style={s.rowText}><Text style={s.rowCategory}>{m.category}</Text><Text style={s.rowName} numberOfLines={2}>{m.name}</Text><Text style={s.rowMeta} numberOfLines={1}>{m.manufacturer}</Text></View>
         <Ionicons name="chevron-forward" size={18} color={c.muted} />
       </Pressable>)}</Card>
