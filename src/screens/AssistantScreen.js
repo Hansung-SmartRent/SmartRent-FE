@@ -6,6 +6,7 @@ import { Card, EquipmentImage, ErrorBanner, Text } from '../design/components';
 import { colors as c } from '../design/tokens';
 import { FONT } from '../design/fonts';
 import { useApp } from '../state/AppProvider';
+import { getToken, rentalApi } from '../api/rentalApi';
 
 // 아바타는 가운데 로봇 그림을 동그라미 안에 얼굴이 보이게 넣은 것(날아간 로봇이 도착한 모습과 같다).
 const AVATAR = 32; const CROP = { width: 44, height: 37, left: -6, top: 1 };
@@ -36,7 +37,8 @@ function TypingBubble() {
 }
 
 export default function AssistantScreen({ navigation }) {
-  const { state } = useApp();
+  const { state, currentUser } = useApp();
+  const token = getToken(state, currentUser);
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [typing, setTyping] = useState(false);
@@ -89,7 +91,19 @@ export default function AssistantScreen({ navigation }) {
       Animated.timing(flyP, { toValue: 1, duration: 520, easing: Easing.bezier(0.33, 0, 0.2, 1), useNativeDriver: false }).start(() => setFly(null));
     }));
   };
-  const send = (question) => {
+  const send = async (question) => {
+    if (token) {
+      setMessages(prev => [...prev, { role: 'me', text: question, models: [] }]);
+      setInput(''); setTyping(true);
+      try {
+        const data = await rentalApi.recommend(token, question);
+        const models = (data?.items || []).map(item => ({ id: item.modelId, name: item.name, purpose: item.reason, category: '' }));
+        setMessages(prev => [...prev, { role: 'bot', text: models.length ? '추천 기자재를 골랐습니다. 눌러서 자세히 볼 수 있습니다.' : '추천할 기자재를 찾지 못했습니다.', models }]);
+      } catch (error) {
+        setMessages(prev => [...prev, { role: 'bot', text: error.code === 'AI_UNAVAILABLE' || error.status === 503 ? '잠시 뒤 다시 시도해 주세요' : error.message, models: [] }]);
+      } finally { setTyping(false); setTimeout(() => scroller.current?.scrollToEnd({ animated: true }), 60); }
+      return;
+    }
     const q = question.toLowerCase();
     const matched = keywords.filter(([k]) => q.includes(k)).map(([, v]) => v);
     const ranked = state.models.filter(m => !m.archived && matched.some(word => `${m.category} ${m.name} ${m.purpose}`.includes(word))).slice(0, 3);
@@ -188,9 +202,9 @@ const s = StyleSheet.create({
   pickName: { fontSize: 15, fontWeight: '700', color: c.ink, marginTop: 2 },
   pickMeta: { fontSize: 12, color: c.muted, marginTop: 4 },
   composer: { borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.surface, paddingHorizontal: 20, paddingTop: 8 },
-  inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
-  inputBox: { flex: 1, borderWidth: 1, borderColor: c.border, borderRadius: 14, backgroundColor: c.bg, paddingHorizontal: 12, paddingVertical: 8 },
-  input: { fontFamily: FONT.regular, fontSize: 14, lineHeight: 20, color: c.ink, maxHeight: 110, paddingTop: 0, paddingBottom: 0 },
+  inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, minWidth: 0 },
+  inputBox: { flex: 1, minWidth: 0, borderWidth: 1, borderColor: c.border, borderRadius: 14, backgroundColor: c.bg, paddingHorizontal: 12, paddingVertical: 8 },
+  input: { fontFamily: FONT.regular, fontSize: 14, lineHeight: 20, color: c.ink, maxHeight: 110, minWidth: 0, paddingTop: 0, paddingBottom: 0 },
   left: { fontSize: 12, color: c.muted, marginTop: 8 },
-  send: { width: 44, height: 44, borderRadius: 22, backgroundColor: c.primary, alignItems: 'center', justifyContent: 'center' },
+  send: { width: 44, height: 44, flexShrink: 0, borderRadius: 22, backgroundColor: c.primary, alignItems: 'center', justifyContent: 'center' },
 });
