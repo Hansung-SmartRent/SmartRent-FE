@@ -38,6 +38,7 @@ export const adminApi = {
   // 대시보드 · 대여 조회
   getSummary: (token) => request('/api/v1/admin/summary', { token }),
   getRentals: (token, params) => request('/api/v1/admin/rentals', { token, params }),
+  getRental: (token, id) => request(`/api/v1/admin/rentals/${id}`, { token }),
   lookupPickups: (token, params) => request('/api/v1/admin/pickups/lookup', { token, params }),
   lookupReturns: (token, params) => request('/api/v1/admin/returns/lookup', { token, params }),
 
