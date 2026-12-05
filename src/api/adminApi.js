@@ -1,48 +1,14 @@
-const BASE_URL = 'https://hansung-smartrent.duckdns.org';
-
-async function request(path, { method = 'GET', token, body, params } = {}) {
-  const url = new URL(`${BASE_URL}${path}`);
-  if (params) {
-    Object.entries(params).forEach(([key, value]) => {
-      if (value !== undefined && value !== null && value !== '') {
-        url.searchParams.append(key, String(value));
-      }
-    });
-  }
-
-  const headers = {};
-  if (token) headers.Authorization = `Bearer ${token}`;
-
-  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
-  if (!isFormData && body !== undefined) {
-    headers['Content-Type'] = 'application/json';
-  }
-
-  const res = await fetch(url.toString(), {
-    method,
-    headers,
-    body: body === undefined ? undefined : isFormData ? body : JSON.stringify(body),
-  });
-
-  if (res.status === 204) return null;
-
-  const json = await res.json().catch(() => null);
-  if (!res.ok || (json && json.success === false)) {
-    throw new Error(json?.message || `요청에 실패했습니다. (${res.status})`);
-  }
-
-  return json?.data !== undefined ? json.data : json;
-}
+import { request } from './client';
 
 export const adminApi = {
   // 대시보드 · 대여 조회
   getSummary: (token) => request('/api/v1/admin/summary', { token }),
   getRentals: (token, params) => request('/api/v1/admin/rentals', { token, params }),
-  getRental: (token, id) => request(`/api/v1/admin/rentals/${id}`, { token }),
+  getRental: (token, id) => request(`/api/v1/rentals/${id}`, { token }),
   lookupPickups: (token, params) => request('/api/v1/admin/pickups/lookup', { token, params }),
   lookupReturns: (token, params) => request('/api/v1/admin/returns/lookup', { token, params }),
-
-  // 수령 · 반납 · 취소 · 정정
+  getUnitByCode: (token, code) =>
+    request(`/api/v1/units/by-code/${encodeURIComponent(code)}`, { token }),  // 수령 · 반납 · 취소 · 정정
   pickupRental: (token, id, body) =>
     request(`/api/v1/admin/rentals/${id}/pickup`, { method: 'POST', token, body }),
   returnRental: (token, id, body) =>
@@ -74,7 +40,15 @@ export const adminApi = {
   revokeWarning: (token, id, body) =>
     request(`/api/v1/admin/warnings/${id}/revoke`, { method: 'POST', token, body }),
 
+  // 관리자 권한 관리
+  getStaff: (token) => request('/api/v1/admin/staff', { token }),
+  approveStaff: (token, id) =>
+    request(`/api/v1/admin/staff/${id}/approve`, { method: 'POST', token }),
+  rejectStaff: (token, id, body) =>
+    request(`/api/v1/admin/staff/${id}/reject`, { method: 'POST', token, body }),
+
   // 기자재 모델 · 기기 관리
+  getModels: (token, params) => request('/api/v1/models', { token, params }),
   getModelDetail: (token, id) => request(`/api/v1/admin/models/${id}`, { token }),
   createModel: (token, body) =>
     request('/api/v1/admin/models', { method: 'POST', token, body }),
@@ -97,6 +71,7 @@ export const adminApi = {
     request(`/api/v1/admin/models/${modelId}/hours`, { method: 'PUT', token, body }),
   resetModelHours: (token, modelId, date) =>
     request(`/api/v1/admin/models/${modelId}/hours/${date}`, { method: 'DELETE', token }),
+  getHolidays: (token, params) => request('/api/v1/holidays', { token, params }),
   addHoliday: (token, body) =>
     request('/api/v1/admin/holidays', { method: 'POST', token, body }),
   openHoliday: (token, date, body) =>
@@ -105,6 +80,7 @@ export const adminApi = {
     request(`/api/v1/admin/holidays/${date}`, { method: 'DELETE', token }),
 
   // 공지사항
+  getNotices: (token, params) => request('/api/v1/notices', { token, params }),
   createNotice: (token, body) =>
     request('/api/v1/admin/notices', { method: 'POST', token, body }),
   updateNotice: (token, id, body) =>
