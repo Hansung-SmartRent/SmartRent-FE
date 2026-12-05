@@ -19,8 +19,6 @@ export default function ReserveScreen({ navigation, route }) {
   const pickedRef=useRef(false);
   useEffect(()=>{ if(!server||!hol.data||pickedRef.current)return; pickedRef.current=true; const closed=d=>[0,6].includes(d.getDay())||holidays.some(h=>h.date===policy.dateKey(d)); let d=dateOnly(new Date()); for(let i=0;i<14&&closed(d);i++){d=new Date(d);d.setDate(d.getDate()+1);} setSelectedDay(d); },[server,hol.data]);
   const av=useRemote(server,()=>rentalApi.getAvailability(token,modelId,dateParam(selectedDay)),[token,modelId,selectedDay.getTime()]);
-  const wantsEnd=server&&!!model&&model.multiDay&&model.rentalType!=='장기'&&!!endDay;
-  const avEnd=useRemote(wantsEnd,()=>rentalApi.getAvailability(token,modelId,dateParam(endDay)),[token,modelId,endDay?endDay.getTime():0]);
   if(server&&remoteModel.loading)return <Screen><Empty title="불러오는 중입니다" icon="time-outline"/></Screen>;
   if(server&&remoteModel.error)return <Screen><Banner tone="danger" text={`기자재 정보를 불러오지 못했습니다. ${remoteModel.error}`}/></Screen>;
   if(!model)return <Screen><Empty title="기자재를 찾을 수 없습니다"/></Screen>;
@@ -34,7 +32,7 @@ export default function ReserveScreen({ navigation, route }) {
   const startSlot=slots.find(s=>selectedSlots.includes(s.start));
   const selectDate=d=>{setSelectedDay(d);setSelectedSlots([]);setEndDay(null);};
   const segments=(()=>{ if(server&&long){ const lt=av.data?.longTerm; if(!lt||av.data.closed)return []; return [{start:new Date(`${lt.pickupDate}T00:00:00+09:00`).toISOString(),end:new Date(lt.returnDue).toISOString()}]; }
-        if(server&&multi){ if(!startSlot||!returnFor)return []; return [{start:startSlot.start,end:new Date(returnFor.returnDue).toISOString()}]; } // 종료 시각 = 서버가 준 반납 마감 시각 그대로[{start:t.toISOString(),end:policy.longTermEnd(state,model,t).toISOString()}]; }
+        if(server&&multi){ if(!startSlot||!returnFor)return []; return [{start:startSlot.start,end:new Date(returnFor.returnDue).toISOString()}]; } // 종료 시각 = 서버가 준 반납 마감 시각 그대로
     if(multi){ if(!startSlot||!endDay)return []; const [eh,em]=policy.hoursFor(state,model,endDay).end.split(':').map(Number);const end=policy.closeAt(endDay,eh,em).toISOString();return [{start:startSlot.start,end}]; }
     return policy.groupSlots(slots.filter(s=>selectedSlots.includes(s.start))); })();
   const reserve=async()=>{ if(!segments.length){Alert.alert('시간을 선택해 주세요');return;}
