@@ -1,31 +1,19 @@
 import { useCallback, useEffect, useState } from 'react';
 
-const BASE_URL = 'https://hansung-smartrent.duckdns.org';
+import { request as clientRequest } from './client';
 
 // AdminScreens의 getToken과 같은 규칙(state.accessToken). 없으면 null → 화면은 예시 데이터로 동작한다.
 export const getToken = (state, currentUser) =>
   state?.accessToken || state?.token || currentUser?.accessToken || currentUser?.token || null;
 
-async function request(path, { method = 'GET', token, body, params } = {}) {
-  const url = new URL(`${BASE_URL}/api/v1${path}`);
-  if (params) {
-    Object.entries(params).forEach(([k, v]) => {
-      if (v !== undefined && v !== null && v !== '') url.searchParams.append(k, String(v));
-    });
+async function request(path, { token, ...options } = {}) {
+  try {
+    return await clientRequest(`/api/v1${path}`, options);
+  } catch (error) {
+    error.code = error.errorCode || error.code;
+    error.message = ERROR_TEXT[error.code] || error.message;
+    throw error;
   }
-  const headers = {};
-  if (token) headers.Authorization = `Bearer ${token}`;
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
-  const res = await fetch(url.toString(), { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-  if (res.status === 204) return null;
-  const json = await res.json().catch(() => null);
-  if (!res.ok || (json && json.success === false)) {
-    const err = new Error(ERROR_TEXT[json?.errorCode] || json?.message || `요청에 실패했습니다. (${res.status})`);
-    err.code = json?.errorCode;
-    err.status = res.status;
-    throw err;
-  }
-  return json?.data !== undefined ? json.data : json;
 }
 
 // 서버 오류 코드 → 화면에 보여 줄 문장. 여기에 없는 코드는 서버가 준 message를 그대로 쓴다.
@@ -98,6 +86,7 @@ export function toLocalBooking(r, userId) {
     applicationId: r.applicationId,
     modelId: r.modelId,
     userId,
+    student: r.student || null,
     status: r.status,
     start: r.startAt,
     end: r.endAt,
