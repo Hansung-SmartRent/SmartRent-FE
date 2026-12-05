@@ -8,9 +8,7 @@ export const adminApi = {
   lookupPickups: (token, params) => request('/api/v1/admin/pickups/lookup', { token, params }),
   lookupReturns: (token, params) => request('/api/v1/admin/returns/lookup', { token, params }),
   getUnitByCode: (token, code) =>
-    request(`/api/v1/units/by-code/${encodeURIComponent(code)}`, { token }),
-
-  // 수령 · 반납 · 취소 · 정정
+    request(`/api/v1/units/by-code/${encodeURIComponent(code)}`, { token }),  // 수령 · 반납 · 취소 · 정정
   pickupRental: (token, id, body) =>
     request(`/api/v1/admin/rentals/${id}/pickup`, { method: 'POST', token, body }),
   returnRental: (token, id, body) =>

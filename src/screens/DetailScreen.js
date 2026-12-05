@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { Banner, Button, Card, Empty, EquipmentImage, ErrorBanner, Screen, Section, Title, Pill, Text } from '../design/components';
 import { colors as c } from '../design/tokens';
 import { useApp } from '../state/AppProvider';
+import { getToken, rentalApi, toLocalModel, useRemote } from '../api/rentalApi';
 
 // 학교 사이트 안내문(" / "로 이어진 한 줄)을 제목과 항목으로 나눈다. 링크 이름, 표 머리, 작성 당시 날짜 예시는 뺀다.
 const SKIP = ['제품명', '참고 링크', '사용법', '이용 안내 사항 필독'];
@@ -43,14 +44,20 @@ function guideSections(raw) {
   return sections.filter(x => x.items.length).map(x => ({ ...x, items: x.items.map(polite) }));
 }
 export default function DetailScreen({ navigation, route }) {
-  const { state, currentUser } = useApp(); const model=state.models.find(m=>m.id===route.params?.modelId);
+  const { state, currentUser } = useApp(); const id=route.params?.modelId;
+  // 토큰이 있으면 서버에서 상세를 받는다.
+  const token=getToken(state,currentUser); const server=!!token;
+  const remote=useRemote(server,async()=>toLocalModel(await rentalApi.getModel(token,id)),[token,id]);
+  const model=server?remote.data:state.models.find(m=>m.id===id);
+  if(server&&remote.loading)return <Screen><Empty title="불러오는 중입니다" icon="time-outline"/></Screen>;
+  if(server&&remote.error)return <Screen><Banner tone="danger" text={`기자재 정보를 불러오지 못했습니다. ${remote.error}`}/></Screen>;
   if(!model)return <Screen><Empty title="기자재를 찾을 수 없습니다"/></Screen>;
-  const free=model.units.filter(u=>u.condition==='NORMAL').length;
-  return <Screen><Title subtitle={`${model.category} · ${model.manufacturer}`}>{model.name}</Title><ErrorBanner/><EquipmentImage model={model} style={s.hero}/>{model.source==='demo'?<Banner text="예시 추가 모델입니다. 실제 학교 보유 기자재나 위치 정보가 아닙니다."/>:null}
+  const free=server?(model.normalUnits??0):model.units.filter(u=>u.condition==='NORMAL').length; // 서버는 정상 대수만 준다. 전체 대수는 보여주지 않는다
+  return <Screen><Title subtitle={`${model.category} · ${model.manufacturer}`}>{model.name}</Title><ErrorBanner/><EquipmentImage model={model} uri={model.imageUrl || undefined} style={s.hero}/>{model.source==='demo'?<Banner text="예시 추가 모델입니다. 실제 학교 보유 기자재나 위치 정보가 아닙니다."/>:null}
     <View style={s.badges}><Pill text={model.rentalType==='장기'?'장기 대여':model.multiDay?'여러 날 대여':'당일 대여'}/><Pill text={model.carryOut?'반출 가능':'현장 이용'} tone="good"/></View>
     <Section title="이 기자재로 할 수 있는 일"><Card><Text style={s.body}>{model.purpose||'등록된 활용 안내가 없습니다.'}</Text></Card></Section>
-    <Section title="대여 정보"><Card>{[['운영 수량',`${free}대 정상 / 전체 ${model.quantity}대`],['운영 시간',(()=>{const h=state.hours.find(x=>x.modelId===model.id&&!x.date);return h?`${h.start}~${h.end}`:model.operatingTime})()],['대여 장소',model.location],['연락처',model.contact],['구입 연도',model.purchaseYear]].filter(([,v])=>!!v).map(([label,value])=><View key={label} style={s.info}><Text style={s.label}>{label}</Text><Text style={s.value}>{value}</Text></View>)}</Card></Section>
-    {currentUser.role!=='student'?<Section title="개별 기기"><Card>{model.units.map(u=><View key={u.id} style={s.unit}><Text style={s.unitName}>{u.name}</Text><Text style={s.unitState}>{u.id} · {u.condition==='NORMAL'?'정상':u.condition==='INSPECTION'?'점검 중':'수리 필요'}</Text></View>)}</Card></Section>:null}
+    <Section title="대여 정보"><Card>{[['운영 수량',server?`정상 ${free}대`:`${free}대 정상 / 전체 ${model.quantity}대`],['운영 시간',server?(model.todayHours?`${model.todayHours.open}~${model.todayHours.close}`:'오늘 운영 없음'):(()=>{const h=state.hours.find(x=>x.modelId===model.id&&!x.date);return h?`${h.start}~${h.end}`:model.operatingTime})()],['대여 장소',model.location],['연락처',model.contact],['구입 연도',model.purchaseYear]].filter(([,v])=>!!v).map(([label,value])=><View key={label} style={s.info}><Text style={s.label}>{label}</Text><Text style={s.value}>{value}</Text></View>)}</Card></Section>
+    {currentUser.role!=='student'&&!server?<Section title="개별 기기"><Card>{model.units.map(u=><View key={u.id} style={s.unit}><Text style={s.unitName}>{u.name}</Text><Text style={s.unitState}>{u.id} · {u.condition==='NORMAL'?'정상':u.condition==='INSPECTION'?'점검 중':'수리 필요'}</Text></View>)}</Card></Section>:null}
     {model.rentalType==='장기'?<Banner text="연장은 가능하나 직접 방문하여 교수님 승인 메일 인증이 필요합니다" tone="warn"/>:null}
     {model.guide?<Section title="이용 안내"><Card style={s.guide}>{guideSections(model.guide).map((sec,k)=><View key={k} style={s.guideGroup}>{sec.title?<Text style={s.guideTitle}>{sec.title}</Text>:null}{sec.items.map((x,i)=><View key={i} style={s.guideRow}><View style={s.guideDot}/><Text style={s.guideText}>{x}</Text></View>)}</View>)}</Card></Section>:null}
     {currentUser.role==='student'?<Button title={model.rentalType==='장기'?'대여일 선택':'대여 시간 선택'} icon="calendar-outline" onPress={()=>navigation.navigate('Reserve',{modelId:model.id})} disabled={currentUser.approval!=='approved'}/>:null}
