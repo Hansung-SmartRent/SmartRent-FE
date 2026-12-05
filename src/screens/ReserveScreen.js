@@ -32,7 +32,7 @@ export default function ReserveScreen({ navigation, route }) {
     const returnOptions=server&&av.data?(av.data.multiDayReturns||[]):null; // 서버가 준 반납 후보(날짜 + 운영 종료 시각)
   const returnFor=endDay?(returnOptions||[]).find(x=>x.date===dateParam(endDay)):null;
   const startSlot=slots.find(s=>selectedSlots.includes(s.start));
-  const selectDate=d=>{setSelectedDay(d);setSelectedSlots([]);setEndDay(null);};a
+  const selectDate=d=>{setSelectedDay(d);setSelectedSlots([]);setEndDay(null);};
   const segments=(()=>{ if(server&&long){ const lt=av.data?.longTerm; if(!lt||av.data.closed)return []; return [{start:new Date(`${lt.pickupDate}T00:00:00+09:00`).toISOString(),end:new Date(lt.returnDue).toISOString()}]; }
         if(server&&multi){ if(!startSlot||!returnFor)return []; return [{start:startSlot.start,end:new Date(returnFor.returnDue).toISOString()}]; } // 종료 시각 = 서버가 준 반납 마감 시각 그대로[{start:t.toISOString(),end:policy.longTermEnd(state,model,t).toISOString()}]; }
     if(multi){ if(!startSlot||!endDay)return []; const [eh,em]=policy.hoursFor(state,model,endDay).end.split(':').map(Number);const end=policy.closeAt(endDay,eh,em).toISOString();return [{start:startSlot.start,end}]; }
