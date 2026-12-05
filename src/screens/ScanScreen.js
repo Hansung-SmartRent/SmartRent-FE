@@ -22,7 +22,44 @@ export default function ScanScreen({ navigation, route }) {
   const insets = useSafeAreaInsets();
   const { toast, show } = useToast({ top: insets.top + 12 }); // 탭 화면은 머리 막대가 없어서 상태 표시줄 아래에 띄운다
   useEffect(() => { if (route?.params?.scan) setScanning(true); }, [route?.params?.scan]);
-  const shoot = async from => { setPhotoSheet(false); await new Promise(r => setTimeout(r, 350)); try { if (from === 'camera' && Platform.OS === 'web') { Alert.alert('카메라를 열 수 없습니다', '카메라는 휴대폰 앱에서 사용할 수 있습니다. 웹에서는 갤러리에서 사진을 선택해 주세요.'); return; } if (from === 'camera') { const perm = await ImagePicker.requestCameraPermissionsAsync(); if (!perm.granted) { Alert.alert('카메라 권한이 필요합니다', '설정에서 카메라 사용을 허용해 주세요.'); return; } } const opts = { mediaTypes: ['images'], quality: 0.7 }; const res = from === 'camera' ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts); if (!res.canceled && res.assets?.[0]?.uri) { const image = res.assets[0]; const uri = image.uri; if (server || photoMatches(state.models, uri).length) navigation.navigate('PhotoResult', { uri, mimeType: image.mimeType, fileName: image.fileName, file: image.file }); else show('사진과 맞는 기자재를 찾지 못했습니다. 기자재가 화면 가운데에 크게 나오도록 다시 찍어 주세요.'); } } catch (e) { Alert.alert(from === 'camera' ? '카메라를 열 수 없습니다' : '사진을 불러올 수 없습니다', from === 'camera' ? '이 기기에서는 카메라를 쓸 수 없습니다. 앨범에서 골라 주세요.' : String(e?.message || e)); } };
+  const openPhoto = image => {
+    if (!image?.uri) return;
+    if (server || photoMatches(state.models, image.uri).length) {
+      navigation.navigate('PhotoResult', { uri: image.uri, mimeType: image.mimeType, fileName: image.fileName, file: image.file });
+    } else {
+      show('사진과 맞는 기자재를 찾지 못했습니다. 기자재가 화면 가운데에 크게 나오도록 다시 찍어 주세요.');
+    }
+  };
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    let active = true;
+    ImagePicker.getPendingResultAsync().then(result => {
+      if (active && result?.assets?.[0]?.uri) openPhoto(result.assets[0]);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+  const shoot = async from => {
+    setPhotoSheet(false);
+    await new Promise(r => setTimeout(r, 350));
+    try {
+      if (from === 'camera' && Platform.OS === 'web') {
+        Alert.alert('카메라를 열 수 없습니다', '카메라는 휴대폰 앱에서 사용할 수 있습니다. 웹에서는 갤러리에서 사진을 선택해 주세요.');
+        return;
+      }
+      if (from === 'camera') {
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!perm.granted) {
+          Alert.alert('카메라 권한이 필요합니다', '설정에서 카메라 사용을 허용해 주세요.');
+          return;
+        }
+      }
+      const opts = { mediaTypes: ['images'], quality: 0.7 };
+      const res = from === 'camera' ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
+      if (!res.canceled) openPhoto(res.assets?.[0]);
+    } catch (e) {
+      Alert.alert(from === 'camera' ? '카메라를 열 수 없습니다' : '사진을 불러올 수 없습니다', from === 'camera' ? '이 기기에서는 카메라를 쓸 수 없습니다. 앨범에서 골라 주세요.' : String(e?.message || e));
+    }
+  };
   useEffect(() => {
     if (!server || !query.trim()) { setServerMatches([]); setSearchError(''); setSearching(false); return; }
     let active = true; const timer = setTimeout(() => { setSearching(true); rentalApi.getModels(token, { q: query.trim() }).then(data => { if (active) { setServerMatches(Array.isArray(data) ? data : data?.items || []); setSearchError(''); setSearching(false); } }).catch(error => { if (active) { setServerMatches([]); setSearchError(error.message); setSearching(false); } }); }, 250);

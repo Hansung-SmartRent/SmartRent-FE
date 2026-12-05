@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Platform } from 'react-native';
+import { File } from 'expo-file-system';
 
 import { request as clientRequest } from './client';
 
@@ -36,7 +37,8 @@ export const rentalApi = {
       const file = image.file || await (await fetch(image.uri)).blob();
       form.append('image', file, image.fileName || file.name || (image.mimeType === 'image/png' ? 'image.png' : 'image.jpg'));
     } else {
-      form.append('image', { uri: image.uri, type: image.mimeType || 'image/jpeg', name: image.fileName || (image.mimeType === 'image/png' ? 'image.png' : 'image.jpg') });
+      const file = new File(image.uri);
+      form.append('image', file, image.fileName || (image.mimeType === 'image/png' ? 'image.png' : 'image.jpg'));
     }
     return request('/models/recognition', { method: 'POST', token, body: form });
   },

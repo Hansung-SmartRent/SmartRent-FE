@@ -202,9 +202,9 @@ const s = StyleSheet.create({
   pickName: { fontSize: 15, fontWeight: '700', color: c.ink, marginTop: 2 },
   pickMeta: { fontSize: 12, color: c.muted, marginTop: 4 },
   composer: { borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.surface, paddingHorizontal: 20, paddingTop: 8 },
-  inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
-  inputBox: { flex: 1, borderWidth: 1, borderColor: c.border, borderRadius: 14, backgroundColor: c.bg, paddingHorizontal: 12, paddingVertical: 8 },
-  input: { fontFamily: FONT.regular, fontSize: 14, lineHeight: 20, color: c.ink, maxHeight: 110, paddingTop: 0, paddingBottom: 0 },
+  inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, minWidth: 0 },
+  inputBox: { flex: 1, minWidth: 0, borderWidth: 1, borderColor: c.border, borderRadius: 14, backgroundColor: c.bg, paddingHorizontal: 12, paddingVertical: 8 },
+  input: { fontFamily: FONT.regular, fontSize: 14, lineHeight: 20, color: c.ink, maxHeight: 110, minWidth: 0, paddingTop: 0, paddingBottom: 0 },
   left: { fontSize: 12, color: c.muted, marginTop: 8 },
-  send: { width: 44, height: 44, borderRadius: 22, backgroundColor: c.primary, alignItems: 'center', justifyContent: 'center' },
+  send: { width: 44, height: 44, flexShrink: 0, borderRadius: 22, backgroundColor: c.primary, alignItems: 'center', justifyContent: 'center' },
 });
