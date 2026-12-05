@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Banner, Button, Card, Empty, ErrorBanner, formatDate, formatDay, formatTime, Screen, Section, Title, Text, useToast } from '../design/components';
@@ -9,13 +9,15 @@ import { dateParam, getToken, rentalApi, toKst, toLocalModel, useRemote } from '
 const dateOnly = d => new Date(d.getFullYear(),d.getMonth(),d.getDate());
 export default function ReserveScreen({ navigation, route }) {
   const { state, currentUser, run, policy }=useApp(); const modelId=route.params?.modelId;
-  // 토큰이 있고 숫자 id면 서버 데이터로, 아니면 예시 데이터로 동작한다.
-  const token=getToken(state,currentUser); const server=!!token&&/^\d+$/.test(String(modelId));
-  const remoteModel=useRemote(server,async()=>toLocalModel(await rentalApi.getModel(token,modelId),state.models),[token,modelId]);
+  // 토큰이 있으면 서버 데이터로, 없으면 예시 데이터로 동작한다.
+  const token=getToken(state,currentUser); const server=!!token;
+  const remoteModel=useRemote(server,async()=>toLocalModel(await rentalApi.getModel(token,modelId)),[token,modelId]);
   const model=server?remoteModel.data:state.models.find(m=>m.id===modelId);
   const [gridW,setGridW]=useState(0); const [selectedDay,setSelectedDay]=useState(()=>{let d=dateOnly(new Date());for(let i=0;i<14&&([0,6].includes(d.getDay())||state.holidays.some(h=>h.date===policy.dateKey(d)));i++){d=new Date(d);d.setDate(d.getDate()+1);}return d;}); const [endDay,setEndDay]=useState(null); const [selectedSlots,setSelectedSlots]=useState([]); const [monthOffset,setMonthOffset]=useState(0); const { toast, show }=useToast();
   const hol=useRemote(server,()=>{const from=new Date(),to=new Date();to.setDate(to.getDate()+400);return rentalApi.getHolidays(token,dateParam(from),dateParam(to));},[token]);
   const holidays=server?(hol.data||[]).filter(h=>!h.openOverride).map(h=>({date:h.date,name:h.name,reason:h.name})):state.holidays; // 공휴일이어도 운영하는 날(openOverride)은 막지 않는다
+  const pickedRef=useRef(false);
+  useEffect(()=>{ if(!server||!hol.data||pickedRef.current)return; pickedRef.current=true; const closed=d=>[0,6].includes(d.getDay())||holidays.some(h=>h.date===policy.dateKey(d)); let d=dateOnly(new Date()); for(let i=0;i<14&&closed(d);i++){d=new Date(d);d.setDate(d.getDate()+1);} setSelectedDay(d); },[server,hol.data]);
   const av=useRemote(server,()=>rentalApi.getAvailability(token,modelId,dateParam(selectedDay)),[token,modelId,selectedDay.getTime()]);
   const wantsEnd=server&&!!model&&model.multiDay&&model.rentalType!=='장기'&&!!endDay;
   const avEnd=useRemote(wantsEnd,()=>rentalApi.getAvailability(token,modelId,dateParam(endDay)),[token,modelId,endDay?endDay.getTime():0]);

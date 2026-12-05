@@ -8,13 +8,15 @@ import { useApp } from '../state/AppProvider';
 import { getToken, rentalApi, toLocalModel, useRemote } from '../api/rentalApi';
 
 export default function ListScreen({ navigation }) {
-  const { state, currentUser, run, policy } = useApp(); const token=getToken(state,currentUser); const remote=useRemote(!!token,async()=>(await rentalApi.getModels(token)).map(m=>toLocalModel(m,state.models)),[token]); const server=!!token; const allModels=server?(remote.data||[]):state.models; // 토큰이 없으면 예시 데이터
-  const [query,setQuery]=useState(''),[focused,setFocused]=useState(false),[kind,setKind]=useState('일반'),[category,setCategory]=useState('전체'),[availability,setAvailability]=useState('전체');
+  const { state, currentUser, run, policy } = useApp(); const token=getToken(state,currentUser); const server=!!token; const [query,setQuery]=useState(''),[focused,setFocused]=useState(false),[kind,setKind]=useState('일반'),[category,setCategory]=useState('전체'),[availability,setAvailability]=useState('전체');
+  // 서버 모드: 검색어와 분류는 서버로 보낸다. 예시 모드는 아래에서 휴대폰 안에서 거른다.
+  const remote=useRemote(server,async()=>(await rentalApi.getModels(token,{ q: query.trim() || undefined, category: category!=='전체'?category:undefined })).map(m=>toLocalModel(m)),[token,query,category]); const allModels=server?(remote.data||[]):state.models;
   const categories=['전체',...new Set(allModels.filter(m=>!m.archived&&m.rentalType!=='장기').map(m=>m.category))];
-  const [tick,setTick]=useState(0); useEffect(()=>{const t=setInterval(()=>setTick(x=>x+1),60000);return()=>clearInterval(t);},[]); // 시간이 지나면 운영 시간·예약 경계가 바뀌므로 1분마다 다시 판정
+  const [tick,setTick]=useState(0); useEffect(()=>{const t=setInterval(()=>{setTick(x=>x+1); if(server&&availability==='가능') remote.reload();},60000);return()=>clearInterval(t);},[server,availability]); // 시간이 지나면 운영 시간·예약 경계가 바뀌므로 1분마다 다시 판정
+  useEffect(()=>navigation.addListener('focus',()=>{ if(server) remote.reload(); }),[navigation,server]);
   // 지금 대여 가능: 오늘 운영하는 날이고 지금 운영 시간 안이며, 지금 바로 내줄 수 있는 정상 기기가 있다. 앞으로의 예약 가능 여부는 예약 달력에서 본다.
   const availableNow=m=>{if(server)return m.availableNow>0;const now=new Date();if(m.archived||policy.closedDay(state,now)||now<policy.openFor(state,m,now)||now>=policy.closeFor(state,m,now))return false;return policy.availableCount(state,m,now,now.getTime()+60000)>0;};
-  const models=useMemo(()=>allModels.filter(m=>!m.archived&& (kind==='전체'||(kind==='장기' ? m.rentalType==='장기' : m.rentalType!=='장기')) && (category==='전체'||m.category===category) && (availability==='전체'||(availability==='가능' ? availableNow(m):!availableNow(m))) && `${m.name} ${m.manufacturer} ${m.purpose}`.toLowerCase().includes(query.toLowerCase())),[allModels,state.bookings,state.hours,state.holidays,query,kind,category,availability,tick]);
+  const models=useMemo(()=>allModels.filter(m=>!m.archived&& (kind==='전체'||(kind==='장기' ? m.rentalType==='장기' : m.rentalType!=='장기')) && (server||category==='전체'||m.category===category) && (availability==='전체'||(availability==='가능' ? availableNow(m):!availableNow(m))) && (server||`${m.name} ${m.manufacturer} ${m.purpose}`.toLowerCase().includes(query.toLowerCase()))),[allModels,state.bookings,state.hours,state.holidays,query,kind,category,availability,tick]);
   const remember = () => { const q=query.trim(); if(q) run(s=>({...s,searches:{...s.searches,[currentUser.id]:[q,...(s.searches[currentUser.id]||[]).filter(x=>x!==q)].slice(0,5)}})); };
   return <Screen><Title subtitle={`${kind} 대여 ${models.length}개 모델`}>기자재 찾기</Title><ErrorBanner/>{server&&remote.error?<Banner tone="danger" text={`기자재 목록을 불러오지 못했습니다. ${remote.error}`}/>:null}<View style={s.searchWrap}>
       <TextInput accessibilityLabel="기자재 검색" placeholder="모델명, 제조사, 활용 목적 검색" placeholderTextColor="#94A3B8" value={query} onChangeText={setQuery} onSubmitEditing={remember} onFocus={()=>setFocused(true)} onBlur={()=>setTimeout(()=>setFocused(false),150)} style={s.search}/>

@@ -7,7 +7,8 @@ import { getToken, rentalApi, toKst, toLocalBooking, toLocalModel, useRemote } f
 import { adminApi } from '../api/adminApi';
 
 // 미수령 표시: 경고가 철회됐거나 같은 신청에서 이미 경고를 받아 경고가 없는 경우를 구분한다
-const noShowLabel=(state,b)=>{const w=state.warnings.find(x=>x.bookingId===b.id&&x.kind==='NO_SHOW');return !w?'미수령':w.revokedAt?'미수령 · 경고 철회':'미수령 · 경고 1회';};
+const noShowLabel=(state,b,server)=>{if(server||b.fromServer)return '미수령'; // 서버 모드는 경고 기록을 앱 안에서 찾지 않는다
+const w=state.warnings.find(x=>x.bookingId===b.id&&x.kind==='NO_SHOW');return !w?'미수령':w.revokedAt?'미수령 · 경고 철회':'미수령 · 경고 1회';};
 export function RentalsScreen({navigation,route}){
  const {state,currentUser,policy}=useApp();const [filter,setFilter]=useState('대여 중');const app=route?.params?.applicationId;
  const token=getToken(state,currentUser);const server=!!token&&currentUser.role!=='admin'; // 토큰이 없으면 예시 데이터
@@ -18,10 +19,10 @@ export function RentalsScreen({navigation,route}){
 }
 export function RentalDetailScreen({navigation,route}){
  const {state,currentUser,run,policy}=useApp();const token=getToken(state,currentUser);const rid=route.params?.bookingId;
- const server=!!token&&/^\d+$/.test(String(rid)); // 숫자 id면 서버, 예시 id('b1' 등)면 예시 데이터
+ const server=!!token; // 토큰이 있으면 서버 데이터
  const remoteRental=useRemote(server,()=>currentUser.role==='admin'?adminApi.getRental(token,rid):rentalApi.getRental(token,rid),[token,rid,currentUser.role]);
  const b=server?(remoteRental.data?toLocalBooking(remoteRental.data,remoteRental.data.student?.id||currentUser.id):null):state.bookings.find(x=>x.id===route.params?.bookingId&&(currentUser.role==='admin'||x.userId===currentUser.id));const [note,setNote]=useState(''),[extension,setExtension]=useState(null),[optW,setOptW]=useState(0);
- const remoteModel=useRemote(server&&!!b,()=>rentalApi.getModel(token,b.modelId).then(m=>toLocalModel(m,state.models)),[token,b?b.modelId:0]);
+ const remoteModel=useRemote(server&&!!b,()=>rentalApi.getModel(token,b.modelId).then(m=>toLocalModel(m)),[token,b?b.modelId:0]);
  const ext=useRemote(server&&!!b&&b.status==='RENTING'&&b.rentalType!=='장기'&&!b.extended,()=>rentalApi.getExtensionOptions(token,rid),[token,rid,b?b.status:'',b?b.end:'']);
  if(server&&!b&&remoteRental.loading)return <Screen><Empty title="불러오는 중입니다" icon="time-outline"/></Screen>;
  if(!b)return <Screen>{server&&remoteRental.error?<Banner tone="danger" text={`대여 정보를 불러오지 못했습니다. ${remoteRental.error}`}/>:<Empty title="기록이 없습니다"/>}</Screen>;

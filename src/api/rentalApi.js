@@ -61,9 +61,8 @@ export function toKst(value) {
 export const dateParam = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
 // ---- 서버 데이터를 화면이 쓰는 모양(예시 데이터와 같은 필드)으로 바꾼다. 화면 코드를 최소로 고치기 위한 어댑터.
-export function toLocalModel(m, localModels = []) {
+export function toLocalModel(m) {
   const normal = Number(m.normalUnits ?? 0);
-  const local = localModels.find(x => x.name === m.name); // 사진은 이름이 같은 예시 모델의 것을 빌려 쓴다(서버 사진 주소는 공통 컴포넌트가 아직 못 그림)
   return {
     id: m.id,
     category: m.category,
@@ -78,14 +77,17 @@ export function toLocalModel(m, localModels = []) {
     location: m.location || '',
     contact: m.contact || '',
     operatingTime: m.todayHours ? `${m.todayHours.open}~${m.todayHours.close}` : '',
+    todayHours: m.todayHours || null,
+    thumbnailUrl: m.thumbnailUrl || null,
+    imageUrl: (Array.isArray(m.imageUrls) && m.imageUrls[0]) || m.thumbnailUrl || null,
     intervalMinutes: m.intervalMinutes ?? 60,
     guide: m.guide || '',
     quantity: normal,
+    normalUnits: normal,
     // 서버는 개별 기기 목록을 학생에게 주지 않는다. 화면이 '정상 N대'를 세므로 개수만 맞춘 자리표시자를 둔다.
     units: Array.from({ length: normal }, (_, i) => ({ id: `${m.id}-${i + 1}`, name: m.name, condition: 'NORMAL' })),
     availableNow: Number(m.availableNow ?? 0),
     source: m.source === 'EXAMPLE' ? 'demo' : 'csv',
-    imageId: local?.imageId,
     fromServer: true,
   };
 }
