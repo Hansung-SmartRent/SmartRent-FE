@@ -159,7 +159,7 @@ export default function AssistantScreen({ navigation }) {
     <View style={[s.composer, { paddingBottom: keyboardUp ? 6 : Math.max(insets.bottom - 8, 8) }]}>
       <View style={s.inputRow}>
         <Pressable style={s.inputBox} accessibilityRole="none" onPress={() => field.current?.focus()}><TextInput ref={field} style={s.input} value={input} onChangeText={setInput} onFocus={() => { liftNow(); setTimeout(() => scroller.current?.scrollToEnd({ animated: true }), 120); }} placeholder="하시려는 작업을 적어 주세요" placeholderTextColor={c.muted} maxLength={200} multiline {...(Platform.OS === 'web' ? { rows: 1 } : {})} /></Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="질문 보내기" onPress={() => ask()} android_ripple={{ color: 'rgba(255,255,255,0.24)', borderless: true }} style={({ pressed }) => [s.send, pressed && { backgroundColor: c.primaryPress }]}><Ionicons name="arrow-up" size={20} color="#fff" /></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="질문 보내기" onPress={() => ask()} android_ripple={{ color: 'rgba(255,255,255,0.24)' }} style={({ pressed }) => [s.send, pressed && { backgroundColor: c.primaryPress }]}><Ionicons name="arrow-up" size={20} color="#fff" /></Pressable>
       </View>
       <Text style={s.left}>{input.length}/200자</Text>
     </View>
@@ -196,15 +196,15 @@ const s = StyleSheet.create({
   pickWrap: { alignSelf: 'stretch' },
   typing: { flexDirection: 'row', gap: 5, paddingVertical: 4 },
   dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: c.muted },
-  pick: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 8, marginTop: 8, marginLeft: 40, alignSelf: 'stretch' },
-  pickImage: { width: 58, height: 58 },
+  pick: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 6, marginTop: 4, marginLeft: 40, alignSelf: 'stretch' },
+  pickImage: { width: 72, height: 64 },
   pickCategory: { fontSize: 12, color: c.primary, fontWeight: '700' },
   pickName: { fontSize: 15, fontWeight: '700', color: c.ink, marginTop: 2 },
   pickMeta: { fontSize: 12, color: c.muted, marginTop: 4 },
   composer: { borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.surface, paddingHorizontal: 20, paddingTop: 8 },
   inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, minWidth: 0 },
   inputBox: { flex: 1, minWidth: 0, borderWidth: 1, borderColor: c.border, borderRadius: 14, backgroundColor: c.bg, paddingHorizontal: 12, paddingVertical: 8 },
-  input: { fontFamily: FONT.regular, fontSize: 14, lineHeight: 20, color: c.ink, maxHeight: 110, minWidth: 0, paddingTop: 0, paddingBottom: 0 },
+  input: { fontFamily: FONT.regular, fontSize: 14, color: c.ink, maxHeight: 110, minWidth: 0, paddingTop: 0, paddingBottom: 0 },
   left: { fontSize: 12, color: c.muted, marginTop: 8 },
   send: { width: 44, height: 44, flexShrink: 0, borderRadius: 22, backgroundColor: c.primary, alignItems: 'center', justifyContent: 'center' },
 });

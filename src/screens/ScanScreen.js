@@ -30,14 +30,6 @@ export default function ScanScreen({ navigation, route }) {
       show('사진과 맞는 기자재를 찾지 못했습니다. 기자재가 화면 가운데에 크게 나오도록 다시 찍어 주세요.');
     }
   };
-  useEffect(() => {
-    if (Platform.OS !== 'android') return;
-    let active = true;
-    ImagePicker.getPendingResultAsync().then(result => {
-      if (active && result?.assets?.[0]?.uri) openPhoto(result.assets[0]);
-    }).catch(() => {});
-    return () => { active = false; };
-  }, []);
   const shoot = async from => {
     setPhotoSheet(false);
     await new Promise(r => setTimeout(r, 350));
