@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert, Animated, Easing, Image, KeyboardAvoidingView, LayoutAnimation, Platform, Pressable, ScrollView, StyleSheet, Switch, Text as RNText, TextInput, View } from 'react-native';
+import { Alert, Animated, Easing, Image, KeyboardAvoidingView, LayoutAnimation, Linking, Platform, Pressable, ScrollView, StyleSheet, Switch, Text as RNText, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { AppModal } from './Portal';
 import { StudentIdCropper } from './StudentIdCropper';
@@ -12,17 +12,30 @@ import { colors as c } from './tokens';
 import { FONT, withFont } from './fonts';
 import { useApp } from '../state/AppProvider';
 
-// 한국어를 어절 단위로 줄바꿈한다(iOS). 안드로이드는 줄 길이를 고르게 맞춘다. 앱의 모든 글자는 이 Text를 쓴다.
+// 한국어를 어절 단위로 줄바꿈한다(iOS는 hangul-word, 안드로이드는 아래 keepWords). 앱의 모든 글자는 이 Text를 쓴다.
 // 글꼴은 피그마와 같은 Noto Sans KR(fonts.js)이고 굵기에 맞는 글꼴 파일을 고른다.
 // 줄바꿈 규칙: 단어 중간(얼/굴)에서는 끊지 않는다. 웹 브라우저는 기본으로 글자마다 끊어서 keep-all을 준다.
 const WEB_KEEP_WORDS = { wordBreak: 'keep-all' };
-export const Text = React.forwardRef(function Text(props, ref) { return <RNText ref={ref} lineBreakStrategyIOS="hangul-word" textBreakStrategy="balanced" {...props} style={[props.style, withFont(StyleSheet.flatten(props.style)), Platform.OS === 'web' && WEB_KEEP_WORDS]} />; });
+// 안드로이드는 Noto Sans KR 글자 위아래에 큰 여백을 붙여서 화면이 iOS보다 세로로 벌어진다. 그 여백을 뺀다
+const ANDROID_TEXT = { includeFontPadding: false };
+// 안드로이드는 한글을 글자마다 끊어서 "눌/러서"처럼 한 글자만 윗줄에 남긴다(React Native가 안드로이드 구절 줄바꿈 설정을 열어 주지 않음).
+// 한글이 붙어 있는 글자 사이에 보이지 않는 이음표(U+2060)를 넣어 띄어쓰기 자리에서만 줄이 바뀌게 한다.
+// 버튼을 따로 정하지 않은 안내창은 Android에서 영어 'OK'가 뜬다. 앱 전체에서 '확인'으로 보이게 한다
+if (!Alert.alert.__korean) {
+  const nativeAlert = Alert.alert;
+  Alert.alert = (title, message, buttons, options) => nativeAlert(title, message, buttons && buttons.length ? buttons : [{ text: '확인' }], options);
+  Alert.alert.__korean = true;
+}
+const KEEP_HANGUL = /[가-힣ㄱ-ㅎㅏ-ㅣ](?=[가-힣ㄱ-ㅎㅏ-ㅣ0-9A-Za-z])|[0-9A-Za-z](?=[가-힣])/g;
+const keepWords = child => typeof child === 'string' ? child.replace(KEEP_HANGUL, '$&\u2060') : Array.isArray(child) ? child.map(keepWords) : child;
+export const Text = React.forwardRef(function Text(props, ref) { return <RNText ref={ref} lineBreakStrategyIOS="hangul-word" textBreakStrategy="balanced" {...props} children={Platform.OS === 'android' ? keepWords(props.children) : props.children} style={[Platform.OS === 'android' && ANDROID_TEXT, props.style, withFont(StyleSheet.flatten(props.style)), Platform.OS === 'web' && WEB_KEEP_WORDS]} />; });
 export function Screen({ children, scroll = true, style }) {
   const inset = useSafeAreaInsets();
   let header = 0; try { header = useHeaderHeight(); } catch (e) { header = 0; }
   const top = header > 0 ? 16 : inset.top + 12;
   const body = scroll ? <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.screenContent, { paddingTop: top, paddingBottom: Math.max(inset.bottom + 20, 28) }, style]}>{children}</ScrollView> : <View style={[styles.screenContent, { flex: 1, paddingTop: top, paddingBottom: inset.bottom + 12 }, style]}>{children}</View>;
-  return <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>{body}</KeyboardAvoidingView>;
+  // 머리 막대가 없는 탭 화면은 내려도 내용이 시계·배터리 줄 밑으로 비치지 않게 그 자리를 배경색으로 덮는다
+  return <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>{body}{header > 0 ? null : <View pointerEvents="none" style={[styles.statusCover, { height: inset.top }]} />}</KeyboardAvoidingView>;
 }
 export function Title({ children, subtitle, right }) { return <View style={styles.titleRow}><View style={styles.flex}><Text style={styles.title}>{children}</Text>{subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}</View>{right}</View>; }
 export function Lead({ children }) { return <Text style={styles.lead}>{children}</Text>; }
@@ -52,7 +65,7 @@ export function Segmented({ options, value, onChange, accessibilityLabel }) {
     {unit > 0 ? <Animated.View pointerEvents="none" style={[styles.segmentThumb, { width: unit, transform: [{ translateX: slide }] }]} /> : null}
     {options.map(option => {
       const v = option.value ?? option, label = option.label ?? option, on = v === value;
-      return <Pressable key={v} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected: on }} onPress={() => onChange(v)} android_ripple={{ color: c.softPress, borderless: true }} style={({pressed}) => [styles.segment, pressed && styles.segmentPressed]}>
+      return <Pressable key={v} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected: !!on }} onPress={() => onChange(v)} android_ripple={{ color: c.softPress, borderless: true }} style={({pressed}) => [styles.segment, pressed && styles.segmentPressed]}>
         <Text style={[styles.segmentText, on && styles.segmentTextOn]}>{label}</Text>
       </Pressable>;
     })}
@@ -79,7 +92,7 @@ function TurnIcon({ name, open }) { const r = React.useRef(new Animated.Value(op
 function WebSwitch({ value, onValueChange, label }) {
   const x = React.useRef(new Animated.Value(value ? 1 : 0)).current;
   React.useEffect(() => { Animated.timing(x, { toValue: value ? 1 : 0, duration: 200, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start(); }, [value]);
-  return <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: value }} onPress={() => onValueChange(!value)} hitSlop={8}>
+  return <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: !!value }} onPress={() => onValueChange(!value)} hitSlop={8}>
     <Animated.View style={[styles.switchTrack, { backgroundColor: x.interpolate({ inputRange: [0, 1], outputRange: ['#E5E7EB', c.primary] }) }]}>
       <Animated.View style={[styles.switchThumb, { transform: [{ translateX: x.interpolate({ inputRange: [0, 1], outputRange: [0, 20] }) }] }]} />
     </Animated.View>
@@ -107,7 +120,7 @@ export function TimeRangeField({ label, value, onChange, placeholder }) {
             {[['start', '시작'], ['end', '종료']].map(([k, title]) => <View key={k} style={styles.sheetCol}>
               <Text style={styles.sheetColLabel}>{title}</Text>
               <ScrollView style={styles.sheetScroll} contentOffset={{ x: 0, y: Math.max(0, TIMES.indexOf(draft[k]) * 44 - 88) }}>
-                {TIMES.map(t => { const on = draft[k] === t; return <Pressable key={t} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => setDraft(d => ({ ...d, [k]: t }))} android_ripple={{ color: c.softPress }} style={({ pressed }) => [styles.timeRow, on && styles.timeRowOn, pressed && !on && styles.softPressed]}><Text style={[styles.timeRowText, on && styles.timeRowTextOn]}>{t}</Text></Pressable>; })}
+                {TIMES.map(t => { const on = draft[k] === t; return <Pressable key={t} accessibilityRole="button" accessibilityState={{ selected: !!on }} onPress={() => setDraft(d => ({ ...d, [k]: t }))} android_ripple={{ color: c.softPress }} style={({ pressed }) => [styles.timeRow, on && styles.timeRowOn, pressed && !on && styles.softPressed]}><Text style={[styles.timeRowText, on && styles.timeRowTextOn]}>{t}</Text></Pressable>; })}
               </ScrollView>
             </View>)}
           </View>
@@ -144,7 +157,7 @@ export function DateField({ label, value, onChange, min, max, blocked, placehold
       <View style={styles.dateGrid}>
         {['일', '월', '화', '수', '목', '금', '토'].map(w => <Text key={w} style={styles.dateWeek}>{w}</Text>)}
         {Array.from({ length: month.getDay() }, (_, i) => <View key={'b' + i} style={styles.dateCell} />)}
-        {days.map(d => { const off = d < lo || d > hi || (blocked && blocked(d)), on = same(d, value); return <Pressable key={d.getDate()} accessibilityRole="button" accessibilityLabel={`${d.getMonth() + 1}월 ${d.getDate()}일`} accessibilityState={{ selected: on, disabled: off }} disabled={off} onPress={() => { onChange(d); setOpen(false); }} style={styles.dateCell}>{({ pressed }) => <View style={[styles.dateDay, on && styles.dateDayOn, pressed && !on && styles.softPressed]}><Text style={[styles.dateText, off && styles.dateTextOff, on && styles.dateTextOn]}>{d.getDate()}</Text></View>}</Pressable>; })}
+        {days.map(d => { const off = d < lo || d > hi || (blocked && blocked(d)), on = same(d, value); return <Pressable key={d.getDate()} accessibilityRole="button" accessibilityLabel={`${d.getMonth() + 1}월 ${d.getDate()}일`} accessibilityState={{ selected: !!on, disabled: !!off }} disabled={off} onPress={() => { onChange(d); setOpen(false); }} style={styles.dateCell}>{({ pressed }) => <View style={[styles.dateDay, on && styles.dateDayOn, pressed && !on && styles.softPressed]}><Text style={[styles.dateText, off && styles.dateTextOff, on && styles.dateTextOn]}>{d.getDate()}</Text></View>}</Pressable>; })}
       </View>
     </Sheet>
   </View>;
@@ -180,7 +193,7 @@ export function ClockField({ label, value, onChange, min, max, placeholder, disa
   const col = (title, items, key, fmt, can, pick) => <View style={styles.sheetCol}>
     <Text style={styles.sheetColLabel}>{title}</Text>
     <ScrollView style={styles.sheetScroll} contentOffset={{ x: 0, y: Math.max(0, items.indexOf(draft[key]) * 44 - 88) }}>
-      {items.map(x => { const on = draft[key] === x, off = !can(x); return <Pressable key={x} accessibilityRole="button" accessibilityState={{ selected: on, disabled: off }} disabled={off} onPress={() => pick(x)} android_ripple={{ color: c.softPress }} style={({ pressed }) => [styles.timeRow, on && styles.timeRowOn, off && styles.timeRowOff, pressed && !on && styles.softPressed]}><Text style={[styles.timeRowText, on && styles.timeRowTextOn]}>{fmt(x)}</Text></Pressable>; })}
+      {items.map(x => { const on = draft[key] === x, off = !can(x); return <Pressable key={x} accessibilityRole="button" accessibilityState={{ selected: !!on, disabled: !!off }} disabled={off} onPress={() => pick(x)} android_ripple={{ color: c.softPress }} style={({ pressed }) => [styles.timeRow, on && styles.timeRowOn, off && styles.timeRowOff, pressed && !on && styles.softPressed]}><Text style={[styles.timeRowText, on && styles.timeRowTextOn]}>{fmt(x)}</Text></Pressable>; })}
     </ScrollView>
   </View>;
   return <View style={styles.fieldWrap}>
@@ -240,7 +253,7 @@ export function SelectField({ label, value, options, onChange, placeholder = '�
     <SlideSheet visible={open} onClose={() => setOpen(false)}>
           <Text style={styles.sheetTitle}>{label}</Text>
           <ScrollView style={styles.selectScroll}>
-            {options.map((o, i) => { const on = o.value === value; return <Pressable key={o.value} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => { onChange(o.value); setOpen(false); }} android_ripple={{ color: c.softPress }} style={({ pressed }) => [styles.selectRow, o.title && styles.selectRowLg, i === options.length - 1 && styles.selectRowLast, on && styles.selectRowOn, pressed && !on && styles.softPressed]}>
+            {options.map((o, i) => { const on = o.value === value; return <Pressable key={o.value} accessibilityRole="button" accessibilityState={{ selected: !!on }} onPress={() => { onChange(o.value); setOpen(false); }} android_ripple={{ color: c.softPress }} style={({ pressed }) => [styles.selectRow, o.title && styles.selectRowLg, i === options.length - 1 && styles.selectRowLast, on && styles.selectRowOn, pressed && !on && styles.softPressed]}>
               {o.title ? <View style={styles.selectMain}>{o.model ? <EquipmentImage model={o.model} style={styles.selectThumbLg} /> : null}<View style={styles.flex}>{o.sub ? <Text style={styles.rowCategory}>{o.sub}</Text> : null}<Text style={[styles.selectTitle, on && styles.selectTextOn]} numberOfLines={2}>{o.title}</Text>{o.meta ? <Text style={styles.rowMeta}>{o.meta}</Text> : null}</View></View> : <View style={styles.selectMain}>{o.model ? <EquipmentImage model={o.model} style={styles.selectThumb} /> : null}<Text style={[styles.selectText, on && styles.selectTextOn, styles.flexShrink]}>{o.label}</Text></View>}
               {on ? <Ionicons name="checkmark" size={20} color={c.primary} /> : null}
             </Pressable>; })}
@@ -253,6 +266,49 @@ const SCAN_MODES = {
   barcode: { label: '바코드', types: ['ean13', 'ean8', 'code128', 'code39', 'code93', 'codabar', 'itf14', 'upc_a', 'upc_e'], hint: '바코드를 가로로 눕혀 긴 사각형 안에 맞춰 주세요.' },
   qr: { label: 'QR', types: ['qr', 'datamatrix'], hint: 'QR 코드를 정사각형 안에 맞춰 주세요.' },
 };
+// 카메라 권한을 한 번 거절해 다시 물을 수 없으면(canAskAgain=false) 허용 창이 안 뜬다. 그때는 휴대폰 설정을 연다
+function CameraPermissionButton({ permission, request }) {
+  if (!permission || permission.granted) return null;
+  return permission.canAskAgain === false
+    ? <><Text style={styles.scanAskText}>휴대폰 설정에서 이 앱의 카메라 권한을 켜 주세요.</Text><Button title="설정 열기" onPress={() => Linking.openSettings()} /></>
+    : <Button title="카메라 허용" onPress={request} />;
+}
+// 사진으로 찾기용 앱 안 카메라. 바깥 카메라 앱으로 넘어가지 않아서 그 사이 안드로이드가 앱을 종료해도 찍은 사진을 잃지 않는다.
+export function PhotoSheet({ visible, onClose, onTaken, title = '사진으로 찾기' }) {
+  const [permission, requestPermission] = useCameraPermissions();
+  const inset = useSafeAreaInsets();
+  const camera = React.useRef(null);
+  const [ready, setReady] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  React.useEffect(() => { if (visible) { setReady(false); setBusy(false); } }, [visible]);
+  const take = async () => {
+    if (!ready || busy || !camera.current) return;
+    setBusy(true);
+    try {
+      const photo = await camera.current.takePictureAsync({ quality: 0.7, shutterSound: false });
+      if (photo?.uri) onTaken({ uri: photo.uri, mimeType: 'image/jpeg', fileName: 'photo.jpg' }); else setBusy(false);
+    } catch (e) { setBusy(false); Alert.alert('사진을 찍을 수 없습니다', String(e?.message || e)); }
+  };
+  return <AppModal visible={visible} animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+    <View style={styles.scanRoot}>
+      <View style={styles.scanBar}>
+        <Text style={styles.scanTitle}>{title}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="닫기" hitSlop={12} onPress={onClose} style={({ pressed }) => pressed && { opacity: 0.6 }}><Ionicons name="close" size={26} color="#fff" /></Pressable>
+      </View>
+      {permission?.granted
+        ? <CameraView ref={camera} style={styles.flex} facing="back" onCameraReady={() => setReady(true)} />
+        : <View style={styles.scanAsk}>
+            <Ionicons name="camera-outline" size={40} color="#fff" />
+            <Text style={styles.scanAskText}>{permission ? '카메라 사용을 허용해야 사진을 찍을 수 있습니다.' : '카메라를 준비하고 있습니다.'}</Text>
+            <CameraPermissionButton permission={permission} request={requestPermission} />
+          </View>}
+      <View style={[styles.scanFoot, { paddingBottom: Math.max(40, inset.bottom + 6), alignItems: 'center' }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel="사진 찍기" accessibilityState={{ disabled: !ready || busy }} disabled={!ready || busy} onPress={take} style={({ pressed }) => [styles.shutter, (!ready || busy) && { opacity: 0.4 }, pressed && { transform: [{ scale: 0.94 }] }]}><View style={styles.shutterInner} /></Pressable>
+        <Text style={styles.scanHintText}>기자재가 화면 가운데에 크게 나오게 찍어 주세요</Text>
+      </View>
+    </View>
+  </AppModal>;
+}
 export function ScanSheet({ visible, onClose, onScanned, title = 'QR·바코드 스캔', initialMode = 'barcode' }) {
   const [permission, requestPermission] = useCameraPermissions();
   const inset = useSafeAreaInsets(); // 안드로이드 내비게이션 바(3버튼 약 48)에 전환 버튼이 가리지 않게
@@ -275,11 +331,11 @@ export function ScanSheet({ visible, onClose, onScanned, title = 'QR·바코드 
         : <View style={styles.scanAsk}>
             <Ionicons name="camera-outline" size={40} color="#fff" />
             <Text style={styles.scanAskText}>{permission ? '카메라 사용을 허용해야 코드를 읽을 수 있습니다.' : '카메라를 준비하고 있습니다.'}</Text>
-            {permission && !permission.granted ? <Button title="카메라 허용" onPress={requestPermission} /> : null}
+            <CameraPermissionButton permission={permission} request={requestPermission} />
           </View>}
       <View style={[styles.scanFoot, { paddingBottom: Math.max(40, inset.bottom + 6) }]}>
         <View accessibilityRole="tablist" style={styles.scanModes}>
-          {Object.entries(SCAN_MODES).map(([key, m]) => { const on = key === mode; return <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={`${m.label} 스캔`} onPress={() => setMode(key)} style={({ pressed }) => [styles.scanMode, on && styles.scanModeOn, pressed && !on && { opacity: 0.6 }]}><Ionicons name={key === 'qr' ? 'qr-code-outline' : 'barcode-outline'} size={18} color={on ? c.ink : '#fff'} /><Text style={[styles.scanModeText, on && styles.scanModeTextOn]}>{m.label}</Text></Pressable>; })}
+          {Object.entries(SCAN_MODES).map(([key, m]) => { const on = key === mode; return <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: !!on }} accessibilityLabel={`${m.label} 스캔`} onPress={() => setMode(key)} style={({ pressed }) => [styles.scanMode, on && styles.scanModeOn, pressed && !on && { opacity: 0.6 }]}><Ionicons name={key === 'qr' ? 'qr-code-outline' : 'barcode-outline'} size={18} color={on ? c.ink : '#fff'} /><Text style={[styles.scanModeText, on && styles.scanModeTextOn]}>{m.label}</Text></Pressable>; })}
         </View>
         <Text style={styles.scanHintText}>{current.hint}</Text>
       </View>
@@ -302,7 +358,13 @@ export function Pill({ text, tone = 'neutral' }) { const color = tone === 'good'
 export function Banner({ text, tone = 'info' }) { return <View style={[styles.banner, { backgroundColor: tone === 'danger' ? c.dangerSoft : tone === 'warn' ? c.warningSoft : c.soft }]}><Ionicons name={tone === 'danger' ? 'alert-circle-outline' : 'information-circle-outline'} size={18} color={tone === 'danger' ? c.danger : tone === 'warn' ? c.warning : c.primary} /><Text style={styles.bannerText}>{text}</Text></View>; }
 export function ErrorBanner() { const { error, clearError } = useApp(); if (!error) return null; return <Pressable onPress={clearError} accessibilityRole="button" accessibilityLabel="오류 닫기"><Banner text={error} tone="danger" /></Pressable>; }
 export function Empty({ title, body, icon = 'file-tray-outline' }) { return <View style={styles.empty}><View style={styles.emptyIcon}><Ionicons name={icon} size={28} color={c.primary} /></View><Text style={styles.emptyTitle}>{title}</Text>{body ? <Text style={styles.emptyText}>{body}</Text> : null}</View>; }
-export function EquipmentImage({ model, style, uri }) { const source = uri ? { uri } : equipmentImages[model?.imageId]; return <View style={[styles.imageBox, style]}>{source ? <Image source={source} resizeMode="contain" style={styles.image} accessibilityLabel={`${model.name} 사진`} /> : <View style={styles.imageMissing}><Ionicons name="cube-outline" size={24} color={c.muted} /><Text numberOfLines={2} style={styles.imageMissingText}>모델 사진 없음</Text></View>}</View>; }
+// 서버 사진 주소는 부를 때마다 서명이 바뀌어서 같은 사진을 매번 새로 받는다. 주소 앞부분이 같으면 8분 동안 처음 받은 주소를 그대로 쓴다(서명 유효 10분)
+const thumbCache = new Map();
+// 서명된 사진 주소(S3)는 요청마다 바뀐다. 같은 사진을 다시 받지 않도록 앞 주소를 쓰되, 그 주소의 실제 만료 시각(X-Amz-Date + X-Amz-Expires)이 1분 넘게 남았을 때만 쓴다
+function signedUntil(uri) { const d = /[?&]X-Amz-Date=(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z/.exec(uri); const e = /[?&]X-Amz-Expires=(\d+)/.exec(uri); if (!d || !e) return Infinity; return Date.UTC(+d[1], +d[2] - 1, +d[3], +d[4], +d[5], +d[6]) + Number(e[1]) * 1000; }
+function stableUri(uri) { if (!uri) return uri; const key = uri.split('?')[0]; const hit = thumbCache.get(key); if (hit && hit.uri !== uri && signedUntil(hit.uri) - Date.now() > 60 * 1000) return hit.uri; thumbCache.set(key, { uri }); return uri; }
+// 사진이 없을 때 상자가 좁으면(70 미만) 글자가 끊겨 보이니 아이콘만 보여 준다.
+export function EquipmentImage({ model, style, uri }) { const source = uri ? { uri: stableUri(uri) } : equipmentImages[model?.imageId]; const [width, setWidth] = React.useState(0); return <View style={[styles.imageBox, style]} onLayout={source ? undefined : e => setWidth(e.nativeEvent.layout.width)}>{source ? <Image source={source} resizeMode="contain" style={styles.image} accessibilityLabel={`${model.name} 사진`} /> : <View style={styles.imageMissing} accessible accessibilityLabel="모델 사진 없음"><Ionicons name="cube-outline" size={24} color={c.muted} />{width >= 70 ? <Text numberOfLines={1} style={styles.imageMissingText}>모델 사진 없음</Text> : null}</View>}</View>; }
 export function EquipmentRow({ model, onPress }) { return <Card onPress={onPress} accessibilityLabel={`${model.name} 상세 보기`} style={styles.equipmentRow}><EquipmentImage model={model} uri={model.thumbnailUrl || undefined} style={styles.rowImage} /><View style={styles.flex}><View style={styles.rowTop}><Text style={styles.rowCategory}>{model.category}</Text>{model.source === 'demo' ? <Pill text="예시" /> : null}</View><Text style={styles.equipmentName} numberOfLines={2}>{model.name}</Text><Text style={styles.rowMeta}>{model.rentalType === '장기' ? '6개월 장기 대여' : model.multiDay ? '여러 날 대여' : '당일 대여'} · {model.fromServer ? (model.normalUnits ?? 0) : model.units.filter(x => x.condition === 'NORMAL').length}대 운영</Text></View><Ionicons name="chevron-forward" size={18} color={c.muted} /></Card>; }
 const WEEKDAY = ['일','월','화','수','목','금','토'];
 export function formatDay(value) { if (!value) return '-'; const d = new Date(value); return `${d.getFullYear()}.${String(d.getMonth()+1).padStart(2,'0')}.${String(d.getDate()).padStart(2,'0')}(${WEEKDAY[d.getDay()]})`; }
@@ -321,9 +383,9 @@ const styles = StyleSheet.create({
   flex: { flex: 1 }, screenContent: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 16, gap: 16, backgroundColor: c.bg },
   titleRow: { flexDirection: 'row', alignItems: 'flex-start' }, title: { fontSize: 28, fontWeight: '800', color: c.ink, letterSpacing: -0.6 }, subtitle: { fontSize: 14, color: c.muted, marginTop: 8, lineHeight: 20 },
   lead: { fontSize: 14, color: c.muted, lineHeight: 20 }, bell: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: c.surface, borderWidth: 1, borderColor: c.border }, bellBadge: { position: 'absolute', top: -4, right: -6, minWidth: 22, height: 22, paddingHorizontal: 5, borderRadius: 11, backgroundColor: c.badge, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: c.bg }, bellBadgeText: { color: '#fff', fontSize: 12, fontWeight: '800' }, section: { gap: 12 }, sectionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, sectionTitle: { fontSize: 18, fontWeight: '700', color: c.ink },
-  card: { backgroundColor: c.surface, borderRadius: 16, borderWidth: 1, borderColor: c.border, padding: 16, gap: 12, shadowColor: c.primary, shadowOpacity: 0.06, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: 2 },
+  card: { backgroundColor: c.surface, borderRadius: 16, borderWidth: 1, borderColor: c.border, padding: 16, gap: 12, shadowColor: c.shadow, shadowOpacity: 0.06, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: Platform.OS === 'android' ? 0 : 2 },
   pressed: { opacity: 0.72 }, cardPressed: { backgroundColor: c.surfacePress, transform: [{ scale: 0.99 }] }, primaryPressed: { backgroundColor: c.primaryPress }, dangerPressed: { backgroundColor: c.dangerButtonPress }, softPressed: { backgroundColor: c.softPress }, button: { minHeight: 52, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', backgroundColor: c.primary }, compactButton: { minHeight: 44, paddingVertical: 8 }, secondaryButton: { backgroundColor: c.soft }, dangerButton: { backgroundColor: c.dangerButton }, checkRow: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, borderRadius: 14, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface }, checkCircle: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: '#CBD5E1', backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' }, checkCircleOn: { backgroundColor: c.success, borderColor: c.success }, checkText: { flex: 1, fontSize: 15, fontWeight: '600', color: c.ink }, quietButton: { backgroundColor: 'transparent' }, disabledButton: { backgroundColor: '#E2E8F0', borderColor: '#E2E8F0' }, buttonText: { color: '#fff', fontWeight: '700', fontSize: 15 }, secondaryButtonText: { color: c.primary }, disabledText: { color: '#64748B' }, buttonIcon: { marginRight: 8 },
-  segmented: { flexDirection: 'row', backgroundColor: c.soft, borderRadius: 12, padding: 4 }, segmentThumb: { position: 'absolute', top: 4, bottom: 4, left: 4, borderRadius: 9, backgroundColor: c.surface, shadowColor: c.primary, shadowOpacity: 0.1, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 }, segment: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 9 }, segmentPressed: { backgroundColor: c.tintPress }, segmentText: { fontSize: 14, fontWeight: '700', color: c.muted }, segmentTextOn: { color: c.primary },
+  segmented: { flexDirection: 'row', backgroundColor: c.soft, borderRadius: 12, padding: 4 }, segmentThumb: { position: 'absolute', top: 4, bottom: 4, left: 4, borderRadius: 9, backgroundColor: c.surface, shadowColor: c.shadow, shadowOpacity: 0.1, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: Platform.OS === 'android' ? 0 : 2 }, segment: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 9 }, segmentPressed: { backgroundColor: c.tintPress }, segmentText: { fontSize: 14, fontWeight: '700', color: c.muted }, segmentTextOn: { color: c.primary },
   collapseInner: { position: 'absolute', top: 0, left: 0, right: 0 },
   moreToggle: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },
   moreText: { fontSize: 14, fontWeight: '600', color: c.muted },
@@ -336,7 +398,7 @@ const styles = StyleSheet.create({
   idPickRetake: { position: 'absolute', right: 10, bottom: 10, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, height: 30, borderRadius: 15, backgroundColor: 'rgba(15,23,42,0.7)' },
   idPickRetakeText: { fontSize: 13, fontWeight: '600', color: '#fff' },
   chip: { height: 34, paddingHorizontal: 16, justifyContent: 'center', alignItems: 'center', borderRadius: 17, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border }, chipOn: { backgroundColor: c.primary, borderColor: c.primary }, chipPressed: { opacity: 0.8 }, chipText: { fontSize: 14, fontWeight: '500', color: c.ink }, chipTextOn: { color: c.surface, fontWeight: '600' },
-  listCard: { backgroundColor: c.surface, borderRadius: 16, borderWidth: 1, borderColor: c.border, overflow: 'hidden', shadowColor: c.primary, shadowOpacity: 0.06, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: 2 }, listLine: { height: 1, backgroundColor: c.border, marginHorizontal: 16 },
+  listCard: { backgroundColor: c.surface, borderRadius: 16, borderWidth: 1, borderColor: c.border, overflow: 'hidden', shadowColor: c.shadow, shadowOpacity: 0.06, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: Platform.OS === 'android' ? 0 : 2 }, listLine: { height: 1, backgroundColor: c.border, marginHorizontal: 16 },
   switchRow: { gap: 12 },
   switchTrack: { width: 51, height: 31, borderRadius: 15.5, padding: 2 },
   switchThumb: { width: 27, height: 27, borderRadius: 13.5, backgroundColor: '#FFFFFF', shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } },
@@ -358,6 +420,8 @@ const styles = StyleSheet.create({
   scanFoot: { paddingHorizontal: 24, paddingTop: 20, paddingBottom: 40, gap: 16, alignItems: 'center' }, scanModes: { flexDirection: 'row', backgroundColor: 'rgba(255,255,255,0.14)', borderRadius: 999, padding: 4 }, scanMode: { minHeight: 44, minWidth: 110, paddingHorizontal: 16, borderRadius: 999, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }, scanModeOn: { backgroundColor: '#fff' }, scanModeText: { color: '#fff', fontSize: 15, fontWeight: '700' }, scanModeTextOn: { color: c.ink }, scanHintText: { color: 'rgba(255,255,255,0.8)', fontSize: 14, lineHeight: 20, textAlign: 'center' },
   pill: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, alignSelf: 'flex-start' }, pillText: { fontSize: 13, fontWeight: '700' }, banner: { padding: 12, borderRadius: 12, flexDirection: 'row', alignItems: 'flex-start' }, bannerText: { color: c.ink, lineHeight: 20, marginLeft: 8, flex: 1, fontSize: 13 },
   empty: { paddingVertical: 32, alignItems: 'center' }, emptyIcon: { width: 56, height: 56, backgroundColor: c.soft, borderRadius: 28, alignItems: 'center', justifyContent: 'center', marginBottom: 12 }, emptyTitle: { fontSize: 16, fontWeight: '700', color: c.ink }, emptyText: { fontSize: 13, color: c.muted, lineHeight: 20, textAlign: 'center', marginTop: 8 },
+  statusCover: { position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: c.bg },
+  shutter: { width: 72, height: 72, borderRadius: 36, borderWidth: 4, borderColor: '#fff', alignItems: 'center', justifyContent: 'center', marginBottom: 12 }, shutterInner: { width: 56, height: 56, borderRadius: 28, backgroundColor: '#fff' },
   imageBox: { backgroundColor: '#F1F5F9', borderRadius: 12, overflow: 'hidden' }, image: { width: '100%', height: '100%' }, imageMissing: { flex: 1, alignItems: 'center', justifyContent: 'center' }, imageMissingText: { color: c.muted, fontSize: 10, lineHeight: 12, textAlign: 'center', marginTop: 3, paddingHorizontal: 2 },
   equipmentRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12 }, rowImage: { width: 72, height: 72 }, rowTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, rowCategory: { fontSize: 12, color: c.primary, fontWeight: '700' }, equipmentName: { fontSize: 15, color: c.ink, fontWeight: '700', marginTop: 4 }, rowMeta: { fontSize: 12, color: c.muted, marginTop: 4 },
 });

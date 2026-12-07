@@ -76,6 +76,7 @@ export function toLocalModel(m) {
     rentalType: m.rentalType === 'LONG_TERM' ? '장기' : '일반',
     multiDay: !!m.multiDay,
     maxRentalDays: m.maxRentalDays ?? null,
+    maxRentalMinutes: m.maxRentalMinutes ?? null,
     carryOut: !!m.carryOut,
     location: m.location || '',
     contact: m.contact || '',
@@ -126,20 +127,24 @@ export function toLocalBooking(r, userId) {
 }
 
 // 서버에서 불러오는 훅 공통 틀. enabled=false(토큰 없음)면 아무것도 호출하지 않는다.
-export function useRemote(enabled, load, deps) {
-  const [data, setData] = useState(null);
+// 응답은 그 응답을 부른 조건(deps)과 함께 기억한다. 조건이 바뀌면(예: 예약 화면에서 날짜를 바꿈) 새 응답이 올 때까지
+// 이전 조건의 응답을 돌려주지 않는다(keepPrevious면 검색 목록처럼 새 응답이 올 때까지 이전 목록을 유지). 같은 조건으로 다시 부를 때(reload)는 새 응답이 올 때까지 이전 응답을 그대로 보여 준다
+export function useRemote(enabled, load, deps, { keepPrevious = false } = {}) {
+  const key = JSON.stringify(deps);
+  const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(!!enabled);
   const [nonce, setNonce] = useState(0);
   useEffect(() => {
-    if (!enabled) { setData(null); setError(null); setLoading(false); return undefined; }
+    if (!enabled) { setResult(null); setError(null); setLoading(false); return undefined; }
     let alive = true;
     setLoading(true); setError(null);
-    load().then(v => { if (alive) { setData(v); setLoading(false); } })
+    load().then(v => { if (alive) { setResult({ key, value: v }); setLoading(false); } })
       .catch(e => { if (alive) { setError(e.message); setLoading(false); } });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, nonce, ...deps]);
   const reload = useCallback(() => setNonce(n => n + 1), []);
-  return { data, error, loading, reload };
+  const data = result && (keepPrevious || result.key === key) ? result.value : null;
+  return { data, error, loading: loading || (!!enabled && !data && !error), reload };
 }

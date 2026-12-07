@@ -97,7 +97,10 @@ export default function AssistantScreen({ navigation }) {
       setInput(''); setTyping(true);
       try {
         const data = await rentalApi.recommend(token, question);
-        const models = (data?.items || []).map(item => ({ id: item.modelId, name: item.name, purpose: item.reason, category: '' }));
+        // 추천 응답에는 사진·분류가 없어서 모델 상세로 채운다. 상세를 못 받아도 추천은 그대로 보여 준다
+        const items = data?.items || [];
+        const details = await Promise.all(items.map(item => rentalApi.getModel(token, item.modelId).catch(() => null)));
+        const models = items.map((item, i) => ({ id: item.modelId, name: item.name, purpose: item.reason, category: details[i]?.category || '', thumbnailUrl: details[i]?.imageUrls?.[0] || details[i]?.thumbnailUrl || null }));
         setMessages(prev => [...prev, { role: 'bot', text: models.length ? '추천 기자재를 골랐습니다. 눌러서 자세히 볼 수 있습니다.' : '추천할 기자재를 찾지 못했습니다.', models }]);
       } catch (error) {
         setMessages(prev => [...prev, { role: 'bot', text: error.code === 'AI_UNAVAILABLE' || error.status === 503 ? '잠시 뒤 다시 시도해 주세요' : error.message, models: [] }]);
@@ -148,15 +151,15 @@ export default function AssistantScreen({ navigation }) {
                 <Appear style={s.bubbleWrap}><View style={[s.bubble, mine ? s.bubbleMine : s.bubbleBot]}><Text lineBreakStrategyIOS={mine ? 'none' : 'hangul-word'} textBreakStrategy={mine ? 'simple' : 'balanced'} style={[s.bubbleText, mine && s.bubbleTextMine]}>{m.text}</Text></View></Appear>
               </View>
               {m.models.map((model, mi) => <Appear key={model.id} delay={120 + mi * 90} style={s.pickWrap}><Card style={s.pick} onPress={() => navigation.navigate('Detail', { modelId: model.id })} accessibilityLabel={`${model.name} 상세 보기`}>
-                <EquipmentImage model={model} style={s.pickImage} />
-                <View style={s.flex}><Text style={s.pickCategory}>{model.category}</Text><Text style={s.pickName} numberOfLines={2}>{model.name}</Text><Text style={s.pickMeta} numberOfLines={2}>{model.purpose}</Text></View>
+                <EquipmentImage model={model} uri={model.thumbnailUrl || undefined} style={s.pickImage} />
+                <View style={s.flex}>{model.category ? <Text style={s.pickCategory}>{model.category}</Text> : null}<Text style={s.pickName} numberOfLines={2}>{model.name}</Text><Text style={s.pickMeta} numberOfLines={2}>{model.purpose}</Text></View>
                 <Ionicons name="chevron-forward" size={18} color={c.muted} />
               </Card></Appear>)}
             </Wrap>;
           })}
       {typing ? <View style={s.turn}><View style={s.line}>{messages.some(m => m.role === 'bot') ? <View style={s.avatar}><Image source={heroImage} style={s.avatarImage} resizeMode="contain" accessible={false} /></View> : <Animated.View ref={avatarRef} onLayout={() => setTimeout(landAvatar, 0)} style={[s.avatar, fly && { opacity: 0 }]}><Image source={heroImage} style={s.avatarImage} resizeMode="contain" accessible={false} /></Animated.View>}<Appear style={s.bubbleWrap} delay={fly ? 260 : 0}><View style={[s.bubble, s.bubbleBot]}><TypingBubble /></View></Appear></View></View> : null}
     </ScrollView>
-    <View style={[s.composer, { paddingBottom: keyboardUp ? 6 : Math.max(insets.bottom - 8, 8) }]}>
+    <View style={[s.composer, { paddingBottom: keyboardUp ? 6 : Platform.OS === 'android' ? insets.bottom + 6 : Math.max(insets.bottom - 8, 8) }]}>
       <View style={s.inputRow}>
         <Pressable style={s.inputBox} accessibilityRole="none" onPress={() => field.current?.focus()}><TextInput ref={field} style={s.input} value={input} onChangeText={setInput} onFocus={() => { liftNow(); setTimeout(() => scroller.current?.scrollToEnd({ animated: true }), 120); }} placeholder="하시려는 작업을 적어 주세요" placeholderTextColor={c.muted} maxLength={200} multiline {...(Platform.OS === 'web' ? { rows: 1 } : {})} /></Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="질문 보내기" onPress={() => ask()} android_ripple={{ color: 'rgba(255,255,255,0.24)' }} style={({ pressed }) => [s.send, pressed && { backgroundColor: c.primaryPress }]}><Ionicons name="arrow-up" size={20} color="#fff" /></Pressable>
@@ -198,9 +201,9 @@ const s = StyleSheet.create({
   dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: c.muted },
   pick: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 6, marginTop: 4, marginLeft: 40, alignSelf: 'stretch' },
   pickImage: { width: 72, height: 64 },
-  pickCategory: { fontSize: 12, color: c.primary, fontWeight: '700' },
-  pickName: { fontSize: 15, fontWeight: '700', color: c.ink, marginTop: 2 },
-  pickMeta: { fontSize: 12, color: c.muted, marginTop: 4 },
+  pickCategory: { fontSize: 12, color: c.primary, fontWeight: '700', includeFontPadding: false },
+  pickName: { fontSize: 15, fontWeight: '700', color: c.ink, marginTop: 2, includeFontPadding: false },
+  pickMeta: { fontSize: 12, color: c.muted, marginTop: 4, includeFontPadding: false },
   composer: { borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.surface, paddingHorizontal: 20, paddingTop: 8 },
   inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, minWidth: 0 },
   inputBox: { flex: 1, minWidth: 0, borderWidth: 1, borderColor: c.border, borderRadius: 14, backgroundColor: c.bg, paddingHorizontal: 12, paddingVertical: 8 },
