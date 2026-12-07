@@ -1,5 +1,7 @@
-import React from 'react';
+import React, { useCallback } from 'react';
 import { Animated, Easing, View, Pressable, StyleSheet } from 'react-native';
+import { Platform } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import { NavigationContainer, createNavigationContainerRef, useFocusEffect } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createMaterialTopTabNavigator } from '@react-navigation/material-top-tabs';
@@ -89,10 +91,17 @@ function MainTabs() {
 
 export default function AppNavigator() {
   const { state, currentUser } = useApp();
+  const recoverPendingPhoto = useCallback(() => {
+    if (Platform.OS !== 'android' || !currentUser) return;
+    ImagePicker.getPendingResultAsync().then(result => {
+      const image = result?.assets?.[0];
+      if (image?.uri && navRef.isReady()) navRef.navigate('PhotoResult', { uri: image.uri, mimeType: image.mimeType, fileName: image.fileName, file: image.file });
+    }).catch(() => {});
+  }, [currentUser]);
   if (!state) return <View style={s.loading}><Text style={s.loadingText}>SmartRent</Text></View>;
   const role = currentUser?.role;
   const visible = Object.entries(stackScreens).filter(([name]) => role === 'admin' ? !studentOnly.includes(name) : !adminOnly.includes(name));
-  return <NavigationContainer key={`${currentUser?.id || 'guest'}-${role || 'guest'}`} ref={navRef}>
+  return <NavigationContainer key={`${currentUser?.id || 'guest'}-${role || 'guest'}`} ref={navRef} onReady={recoverPendingPhoto}>
     <Stack.Navigator screenOptions={{ headerStyle: { backgroundColor: c.bg }, headerTintColor: c.ink, headerTitleStyle: { fontFamily: FONT.bold }, headerBackButtonDisplayMode: 'minimal', headerBackTitle: '', contentStyle: { backgroundColor: c.bg }, headerShadowVisible: false }}>
       {currentUser?.role === 'staff'
         ? <Stack.Screen name="StaffWait" component={StaffWaitScreen} options={{ headerShown: false }} />

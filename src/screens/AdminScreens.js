@@ -1,10 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
+import { File } from 'expo-file-system';
+import * as ImagePicker from 'expo-image-picker';
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, Image, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { unreadNotifications } from '../api/accountApi';
 import { adminApi } from '../api/adminApi';
 import { BASE_URL } from '../api/client';
+import { toKst } from '../api/rentalApi';
 import {
   Banner, BellButton, Button, Card, CheckRow, Chip, ClockField, Collapse,
   confirm, DateField, Empty, EquipmentImage, Field, formatDate, formatDay,
@@ -20,6 +23,15 @@ const getToken = (state, currentUser) =>
 
 const asList = (data) =>
   Array.isArray(data) ? data : data?.content || data?.items || data?.list || data?.records || [];
+
+// 쪽으로 나뉜 서버 목록({ items, page })을 마지막 쪽까지 이어 받는다. 공지·문의처럼 건수가 많지 않은 목록에 쓴다
+const allPages = async (fetchPage) => {
+  const first = await fetchPage(0);
+  const items = [...asList(first)];
+  const total = first?.page?.totalPages ?? 1;
+  for (let page = 1; page < total; page += 1) items.push(...asList(await fetchPage(page)));
+  return items;
+};
 
 const toFullUrl = (url) => {
   if (!url) return null;
@@ -50,6 +62,7 @@ export function AdminDashboard({ navigation }) {
   const token = getToken(state, currentUser);
   const [summary, setSummary] = useState(null);
   const [unread, setUnread] = useState(0);
+  const [unanswered, setUnanswered] = useState(null);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
   const [showAll, setShowAll] = useState(false);
@@ -58,12 +71,16 @@ export function AdminDashboard({ navigation }) {
     if (!token) return;
     let active = true;
     setError('');
+    const today = dateYmd(new Date());
     Promise.all([
       adminApi.getSummary(token),
       unreadNotifications().catch(() => null),
-    ]).then(([data, unreadRes]) => {
+      // 미답변 문의·구매 요청 전체 건수는 이용 통계 응답에 있다(운영 현황의 우선 처리 목록은 종류별 20건까지만 담긴다)
+      adminApi.getStats(token, { from: today, to: today }).catch(() => null),
+    ]).then(([data, unreadRes, stats]) => {
       if (!active) return;
       setSummary(data);
+      setUnanswered(stats ? (stats.unansweredInquiries ?? 0) + (stats.unansweredPurchaseRequests ?? 0) : null);
       if (unreadRes !== null && unreadRes !== undefined) {
         setUnread(typeof unreadRes === 'number' ? unreadRes : (unreadRes.count ?? unreadRes.unreadCount ?? 0));
       }
@@ -172,8 +189,13 @@ export function AdminDashboard({ navigation }) {
     );
   }
 
-  const priorities = summary?.priorities || [];
-  const unansweredCount = (summary?.unansweredInquiries || 0) + (summary?.unansweredPurchaseRequests || 0);
+  // 서버 우선 처리 부제는 '반납 기한 2026-12-07T18:00'처럼 시각을 그대로 붙여 준다. 읽기 쉬운 한국어 시각으로 바꿔 보인다
+  const priorities = (summary?.priorities || []).map((item) => ({
+    ...item,
+    subtitle: String(item.subtitle ?? '').replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?/g, (iso) => formatDate(iso)),
+  }));
+  // 운영 현황 응답에는 답변 대기 개수 칸이 없어서 우선 처리 목록의 문의·구매 요청 건수로 센다
+  const unansweredCount = unanswered ?? priorities.filter((item) => ['INQUIRY', 'PURCHASE_REQUEST'].includes(String(item.type || '').toUpperCase())).length;
 
   return (
     <Screen>
@@ -257,6 +279,7 @@ export function AdminRentalsScreen({ navigation, route }) {
   const [status, setStatus] = useState(route?.params?.status || '전체');
   const [serverList, setServerList] = useState([]);
   const [total, setTotal] = useState(null);
+  const [pageInfo, setPageInfo] = useState({ page: 0, totalPages: 1 });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
@@ -277,7 +300,8 @@ export function AdminRentalsScreen({ navigation, route }) {
       if (!active) return;
       const items = asList(data);
       setServerList(items);
-      setTotal(data?.totalElements ?? data?.total ?? items.length);
+      setTotal(data?.page?.totalElements ?? data?.totalElements ?? items.length);
+      setPageInfo({ page: 0, totalPages: data?.page?.totalPages ?? 1 });
     }).catch((e) => {
       if (active) setError(e.message || '대여 목록을 불러오지 못했습니다.');
     }).finally(() => {
@@ -298,6 +322,22 @@ export function AdminRentalsScreen({ navigation, route }) {
         .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 
   const count = token ? (total ?? list.length) : list.length;
+  const loadMore = async () => {
+    const params = { page: pageInfo.page + 1, size: 50 };
+    if (status !== '전체') params.status = status;
+    if (q.trim()) params.q = q.trim();
+    try {
+      setLoading(true);
+      const data = await adminApi.getRentals(token, params);
+      setServerList((prev) => [...prev, ...asList(data).filter((x) => !prev.some((y) => y.id === x.id))]);
+      setPageInfo({ page: params.page, totalPages: data?.page?.totalPages ?? params.page + 1 });
+    } catch (e) {
+      Alert.alert('더 불러오지 못했습니다', e.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+  const hasMore = token && pageInfo.page + 1 < pageInfo.totalPages;
 
   return (
     <Screen>
@@ -335,6 +375,7 @@ export function AdminRentalsScreen({ navigation, route }) {
               </Card>
             );
           }) : <Empty title="기록이 없습니다" />}
+          {hasMore ? <Button title={loading ? '불러오는 중...' : `더 보기 (${list.length}/${count})`} kind="secondary" disabled={loading} onPress={loadMore} /> : null}
         </View>
       )}
     </Screen>
@@ -357,6 +398,7 @@ export function AdminWalkIn({ navigation }) {
   const [loading, setLoading] = useState(false);
   const [optionsLoading, setOptionsLoading] = useState(false);
   const [error, setError] = useState('');
+  const [studentReservations, setStudentReservations] = useState([]);
 
   useFocusEffect(useCallback(() => {
     if (!token) return;
@@ -408,11 +450,13 @@ export function AdminWalkIn({ navigation }) {
     : (model ? policy.walkInEndOptions(state, model) : []);
 
   const reservations = token
-    ? (walkInOptions?.reservations || serverStudent?.reservations || [])
+    ? studentReservations
     : (student ? state.bookings.filter((b) => b.userId === student.id && ['RESERVED', 'WAITING'].includes(b.status)) : []);
 
+  // 서버 모드: 연체·정지·같은 종류 대여 등 빌려줄 수 없는 이유는 현장 대여 옵션의 eligible·blockReason으로 받는다
+  const blockReason = token && walkInOptions && walkInOptions.eligible === false ? (walkInOptions.blockReason || '대여할 수 없는 학생입니다') : null;
   const overdue = token
-    ? !!(student?.overdue || student?.hasOverdue)
+    ? false
     : (student ? state.bookings.some((b) => b.userId === student.id && policy.HELD.includes(b.status) && new Date(b.end) <= new Date()) : false);
 
   const findStudent = async () => {
@@ -425,12 +469,17 @@ export function AdminWalkIn({ navigation }) {
       return;
     }
     try {
-      const data = await adminApi.getStudents(token, { q, page: 0, size: 20 });
+      const data = await adminApi.getStudents(token, { q, page: 0, size: 100 });
       const items = asList(data);
-      const exact = items.find((x) => String(x.studentNumber) === q) || items[0];
-      if (!exact) { Alert.alert('학생을 찾을 수 없습니다', '학번을 확인해 주세요.'); return; }
+      // 서버 검색은 이름·학번·이메일 부분 일치라 다른 학생이 섞여 나온다. 학번이 정확히 같은 학생만 고른다
+      const exact = items.find((x) => String(x.studentNumber) === q);
+      if (!exact) { Alert.alert('학생을 찾을 수 없습니다', '학번 전체를 정확히 입력해 주세요.'); return; }
       setServerStudent(exact);
       setStudentId(exact.id);
+      // 오늘 받기로 한 예약이 있으면 예약자 대여로 처리하도록 알려 준다
+      adminApi.lookupPickups(token, { studentNumber: exact.studentNumber })
+        .then((list) => setStudentReservations(asList(list)))
+        .catch(() => setStudentReservations([]));
     } catch (e) {
       Alert.alert('학생 조회 실패', e.message);
     }
@@ -472,10 +521,9 @@ export function AdminWalkIn({ navigation }) {
       if (token) {
         await adminApi.createWalkIn(token, {
           studentNumber: student.studentNumber,
-          studentId: student.id,
           modelId: model.id,
           unitCode: unitId,
-          endAt: end,
+          end,
           professorMailChecked: mail,
         });
         Alert.alert('현장 대여 시작', `${student.name} 학생에게 ${model.name} ${unitId}을(를) 빌려주었습니다.`, [{ text: '확인', onPress: () => navigation.goBack() }]);
@@ -497,9 +545,9 @@ export function AdminWalkIn({ navigation }) {
     : (model ? freeUnitsLocal(model).map((u) => ({ value: u.id, label: `${u.id} · ${u.name}`, model, sub: `기기 번호 ${u.id}`, title: u.name })) : []);
 
   const studentApproved = String(student?.approval || '').toLowerCase() === 'approved';
-  const studentSuspended = token ? !!(student?.suspended || student?.suspendedUntil || student?.suspendedUntilReturn) : (student ? policy.suspended(state, student.id) : false);
+  const studentSuspended = token ? suspOf(student).suspended : (student ? policy.suspended(state, student.id) : false);
   const studentWarnCount = token ? (student?.activeWarningCount ?? student?.warningCount ?? 0) : (student ? policy.activeWarnings(state, student.id).length : 0);
-  const ready = student && model && unitId && end && (!isLongTerm(model.rentalType) || mail);
+  const ready = student && model && unitId && end && !blockReason && (!isLongTerm(model.rentalType) || mail);
 
   return (
     <Screen>
@@ -507,7 +555,7 @@ export function AdminWalkIn({ navigation }) {
       {token && error ? <Banner tone="danger" text={error} /> : null}
       <ScanSheet visible={scanning} onClose={() => setScanning(false)} onScanned={fromCode} title="대여 기기 스캔" />
       <Section title="1. 학생">
-        <Field label="학번" value={number} onChangeText={(v) => { setNumber(v); setStudentId(null); setServerStudent(null); }} keyboardType="number-pad" placeholder="학생증의 학번" disabled={!token && !models.length} />
+        <Field label="학번" value={number} onChangeText={(v) => { setNumber(v); setStudentId(null); setServerStudent(null); setStudentReservations([]); }} keyboardType="number-pad" placeholder="학생증의 학번" disabled={!token && !models.length} />
         {!student ? (
           <Button title="학생 찾기" kind="secondary" disabled={!token && !models.length} onPress={findStudent} />
         ) : (
@@ -515,11 +563,12 @@ export function AdminWalkIn({ navigation }) {
             <View style={s.row}>
               <Text style={s.heading}>{student.name}</Text>
               <Pill
-                text={!studentApproved ? '학생증 승인 대기' : studentSuspended ? '이용 정지' : overdue ? '연체 중' : '대여 가능'}
-                tone={!studentApproved || studentSuspended || overdue ? 'danger' : 'good'}
+                text={!studentApproved ? '학생증 승인 대기' : studentSuspended ? '이용 정지' : overdue ? '연체 중' : blockReason ? '대여 불가' : '대여 가능'}
+                tone={!studentApproved || studentSuspended || overdue || blockReason ? 'danger' : 'good'}
               />
             </View>
             <Text style={s.meta}>{student.studentNumber} · 유효 경고 {studentWarnCount}회 · 학생증은 창구에서 확인해 주세요</Text>
+            {blockReason ? <Text style={s.meta}>{blockReason}</Text> : null}
           </Card>
         )}
         {reservations.length ? <Banner tone="warn" text={`이 학생은 예약이 ${reservations.length}건 있습니다. 예약한 기자재라면 예약자 대여로 처리해 주세요.`} /> : null}
@@ -644,7 +693,7 @@ export function AdminHandoffScreen({ route, navigation }) {
 
   const model = token ? (serverModel || b.model || { name: b.modelName || '기자재', units: [], rentalType: b.rentalType }) : state.models.find((m) => m.id === b.modelId);
   const units = model?.units || [];
-  const normalUnits = units.filter((u) => String(u.condition || u.status || 'NORMAL').toUpperCase() === 'NORMAL');
+  const normalUnits = units.filter((u) => String(u.condition || u.status || 'NORMAL').toUpperCase() === 'NORMAL' && !u.inUse);
   const applicantName = token ? (b.studentName || b.userName || b.student?.name || b.user?.name || '') : (state.users.find((u) => u.id === b.userId)?.name || '');
   const whenObj = normalizeBookingForWhen(b);
 
@@ -766,7 +815,7 @@ export function AdminCorrectionScreen({ route, navigation }) {
   const whenObj = normalizeBookingForWhen(b);
 
   const units = token
-    ? (model.units || []).filter((u) => String(u.condition || u.status || 'NORMAL').toUpperCase() === 'NORMAL')
+    ? (model.units || []).filter((u) => String(u.condition || u.status || 'NORMAL').toUpperCase() === 'NORMAL' && !u.inUse)
     : (() => {
         const held = model.units.filter((u) => state.bookings.some((x) => x.id !== b.id && x.modelId === model.id && x.unitId === u.id && policy.HELD.includes(x.status))).map((u) => u.id);
         return model.units.filter((u) => u.condition === 'NORMAL' && !held.includes(u.id));
@@ -783,7 +832,7 @@ export function AdminCorrectionScreen({ route, navigation }) {
     if (!time || !unit) { Alert.alert('실제 수령 시각과 기기 고유 번호를 골라 주세요'); return; }
     try {
       if (token) {
-        await adminApi.correctNoShow(token, b.id, { unitCode: unit, pickedAt: new Date(time).toISOString(), professorMailChecked: mail });
+        await adminApi.correctNoShow(token, b.id, { unitCode: unit, actualPickedAt: toKst(time), professorMailChecked: mail });
         Alert.alert('정정 완료', '미수령 정정이 저장되었습니다.', [{ text: '확인', onPress: () => navigation.goBack() }]);
         return;
       }
@@ -826,6 +875,7 @@ export function AdminStudentsScreen({ navigation, route }) {
   const [q, setQ] = useState('');
   const [serverList, setServerList] = useState([]);
   const [total, setTotal] = useState(null);
+  const [pageInfo, setPageInfo] = useState({ page: 0, totalPages: 1 });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
@@ -834,12 +884,8 @@ export function AdminStudentsScreen({ navigation, route }) {
     if (route?.params?.approval) setApproval(normalizeApprovalKey(route.params.approval));
   }, [route?.params?.at, route?.params?.approval]);
 
-  useFocusEffect(useCallback(() => {
-    if (!token) return;
-    let active = true;
-    setLoading(true);
-    setError('');
-    const params = { page: 0, size: 50 };
+  const studentParams = (page) => {
+    const params = { page, size: 50 };
     if (q.trim()) params.q = q.trim();
     if (['none', 'pending', 'approved', 'rejected'].includes(approval)) {
       params.approval = approval.toUpperCase();
@@ -848,11 +894,34 @@ export function AdminStudentsScreen({ navigation, route }) {
     } else if (approval === 'suspended') {
       params.suspended = true;
     }
+    return params;
+  };
+  const loadMore = async () => {
+    const params = studentParams(pageInfo.page + 1);
+    try {
+      setLoading(true);
+      const data = await adminApi.getStudents(token, params);
+      setServerList((prev) => [...prev, ...asList(data).filter((x) => !prev.some((y) => y.id === x.id))]);
+      setPageInfo({ page: params.page, totalPages: data?.page?.totalPages ?? params.page + 1 });
+    } catch (e) {
+      Alert.alert('더 불러오지 못했습니다', e.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useFocusEffect(useCallback(() => {
+    if (!token) return;
+    let active = true;
+    setLoading(true);
+    setError('');
+    const params = studentParams(0);
     adminApi.getStudents(token, params).then((data) => {
       if (!active) return;
       const items = asList(data);
       setServerList(items);
-      setTotal(data?.totalElements ?? data?.total ?? items.length);
+      setTotal(data?.page?.totalElements ?? data?.totalElements ?? items.length);
+      setPageInfo({ page: 0, totalPages: data?.page?.totalPages ?? 1 });
     }).catch((e) => {
       if (active) setError(e.message || '학생 목록을 불러오지 못했습니다.');
     }).finally(() => {
@@ -866,7 +935,7 @@ export function AdminStudentsScreen({ navigation, route }) {
 
   const info = (u) => {
     if (token) {
-      const stop = !!(u.suspended || u.suspendedUntil || u.suspendedUntilReturn);
+      const stop = suspOf(u).suspended;
       const warns = u.activeWarningCount ?? u.warningCount ?? (Array.isArray(u.warnings) ? u.warnings.length : 0);
       return { stop, warns };
     }
@@ -889,13 +958,13 @@ export function AdminStudentsScreen({ navigation, route }) {
 
   const sub = (u) => {
     const { stop, warns } = info(u);
-    if (stop) return u.suspendedUntilReturn ? `경고 ${warns}회 · 기기 반납 전까지 정지` : u.suspendedUntil ? `경고 ${warns}회 · ${formatDay(u.suspendedUntil)}까지 정지` : `경고 ${warns}회 · 이용 정지`;
+    if (stop) return suspOf(u).untilReturn ? `경고 ${warns}회 · 기기 반납 전까지 정지` : suspOf(u).until ? `경고 ${warns}회 · ${formatDay(suspOf(u).until)}까지 정지` : `경고 ${warns}회 · 이용 정지`;
     if (warns) {
-      if (token) return `${u.studentNumber || ''} · 경고 ${warns}회 · ${u.email || ''}`;
+      if (token) return [u.studentNumber, `경고 ${warns}회`, u.email].filter(Boolean).join(' · ');
       const last = [...policy.activeWarnings(state, u.id)].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))[0];
       return `${u.studentNumber} · 최근 경고 ${formatDay(last.createdAt)}`;
     }
-    return `${u.studentNumber || ''} · ${u.email || ''}`;
+    return [u.studentNumber, u.email].filter(Boolean).join(' · ');
   };
 
   const list = token
@@ -923,12 +992,13 @@ export function AdminStudentsScreen({ navigation, route }) {
           {list.length ? list.map((u) => (
             <Card key={u.id} style={s.card} onPress={() => navigation.navigate('AdminStudentDetail', { userId: u.id })}>
               <View style={s.row}>
-                <Text style={s.heading}>{u.name}</Text>
+                <Text style={s.heading}>{u.name || '이름 미입력'}</Text>
                 <View style={s.pills}>{pills(u).map((p) => <Pill key={p.text} text={p.text} tone={p.tone} />)}</View>
               </View>
               <Text style={s.meta} numberOfLines={2}>{sub(u)}</Text>
             </Card>
           )) : <Empty title="해당하는 학생이 없습니다" />}
+          {token && pageInfo.page + 1 < pageInfo.totalPages ? <Button title={loading ? '불러오는 중...' : `더 보기 (${list.length}/${count})`} kind="secondary" disabled={loading} onPress={loadMore} /> : null}
         </View>
       )}
     </Screen>
@@ -1002,7 +1072,8 @@ export function AdminStaffScreen() {
 
   return (
     <Screen>
-      <Title subtitle={`요청 ${requests.length}건 · 관리자 ${admins.length}명`}>관리자 관리</Title>
+      {/* 머리줄에 이미 '관리자 관리'가 있어 본문 제목은 두지 않는다 */}
+      <Lead>{`요청 ${requests.length}건 · 관리자 ${admins.length}명`}</Lead>
       {token && error ? (
         <>
           <Banner tone="danger" text={error} />
@@ -1174,13 +1245,13 @@ export function AdminStudentDetail({ route }) {
   };
 
   const warnings = token
-    ? (u.activeWarnings || u.warnings || []).filter((w) => !w.revoked && !w.revokedAt)
+    ? (u.activeWarnings || u.warnings || []).filter((w) => !w.revoked && !w.revokedAt && !(w.expiresAt && new Date(w.expiresAt) <= new Date()))
     : policy.activeWarnings(state, u.id);
 
   return (
     <Screen>
-      <Title>{u.name}</Title>
-      <Banner text={`${u.email} · ${u.approval} · 학생증 ${hasPhoto ? '제출됨' : '보관 없음'}`} />
+      <Title>{u.name || '이름 미입력'}</Title>
+      <Banner text={`${u.email} · ${{ NONE: '학생증 미제출', PENDING: '학생증 승인 대기', APPROVED: '승인', REJECTED: '반려', none: '학생증 미제출', pending: '학생증 승인 대기', approved: '승인', rejected: '반려' }[u.approval] || u.approval} · 학생증 사진 ${hasPhoto ? '있음' : '없음'}`} />
       {hasPhoto ? <Section title="제출한 학생증"><Card style={s.idCard}><StudentIdPhoto user={u} /></Card></Section> : null}
       {isPending ? (
         <Section title="학생증 심사">
@@ -1195,16 +1266,16 @@ export function AdminStudentDetail({ route }) {
         <Button title="정보 저장" kind="secondary" onPress={save} />
       </Section>
       <Section title={`유효 경고 ${warnings.length}회`}>
-        {u.suspendedUntilReturn ? (
+        {suspOf(u).untilReturn ? (
           <Banner tone="danger" text="보유 기기를 모두 반납하면 6개월 정지가 시작됩니다." />
-        ) : u.suspendedUntil ? (
-          <Banner tone="danger" text={`정지 해제 예정: ${formatDate(u.suspendedUntil)}`} />
+        ) : suspOf(u).until ? (
+          <Banner tone="danger" text={`정지 해제 예정: ${formatDate(suspOf(u).until)}`} />
         ) : null}
         <View style={s.rowList}>
           {warnings.length ? warnings.map((w) => (
             <Card key={w.id} style={s.card}>
               <Text style={s.heading}>
-                {w.kind || w.reason || '경고'} · {token ? (w.modelName || w.description || '기록') : (state.models.find((m) => m.id === state.bookings.find((b) => b.id === w.bookingId)?.modelId)?.name || '기존 기록')}
+                {WARNING_KIND[w.kind] || w.kind || w.reason || '경고'}{token ? (w.modelName ? ` · ${w.modelName}` : '') : ' · ' + ( (state.models.find((m) => m.id === state.bookings.find((b) => b.id === w.bookingId)?.modelId)?.name || '기존 기록'))}
               </Text>
               <Text style={s.meta}>{w.createdAt ? formatDate(w.createdAt) : ''}{w.expiresAt ? ` · 만료 ${formatDate(w.expiresAt)}` : ''}</Text>
               <Button title="경고 철회" kind="secondary" onPress={() => confirm('경고 철회', '이 경고만 철회합니다.', () => revoke(w))} />
@@ -1269,7 +1340,7 @@ export function AdminEquipmentScreen({ navigation }) {
                 <View style={s.modelText}>
                   <Text style={s.modelCategory}>{m.category}</Text>
                   <Text style={s.modelName} numberOfLines={2}>{m.name}</Text>
-                  <Text style={s.modelMeta}>정상 {normalCount}/{totalCount}대{token ? (m.location ? ` · ${m.location}` : '') : ` · ${m.source === 'demo' ? '직접 등록' : '학교 자료'}`}</Text>
+                  <Text style={s.modelMeta}>{token ? `정상 ${normalCount}대` : `정상 ${normalCount}/${totalCount}대`}{token ? (m.location ? ` · ${m.location}` : '') : ` · ${m.source === 'demo' ? '직접 등록' : '학교 자료'}`}</Text>
                 </View>
                 <Ionicons name="chevron-forward" size={18} color={c.muted} />
               </Card>
@@ -1304,6 +1375,7 @@ export function AdminModelEdit({ route, navigation }) {
   const [carry, setCarry] = useState(!!localModel?.carryOut);
   const [unitCode, setUnitCode] = useState('');
   const [unitNames, setUnitNames] = useState({});
+  const [uploading, setUploading] = useState(false);
 
   useFocusEffect(useCallback(() => {
     if (!token || !modelId) return;
@@ -1332,6 +1404,9 @@ export function AdminModelEdit({ route, navigation }) {
     return () => { active = false; };
   }, [token, modelId, reload]));
 
+  // 머리줄 제목을 '모델 수정'·'모델 추가'로 (본문에 같은 제목을 또 두지 않는다)
+  useEffect(() => { navigation.setOptions({ title: modelId ? '모델 수정' : '모델 추가' }); }, [navigation, modelId]);
+
   if (token && modelId && loading && !m) return <Screen><Lead>모델 정보를 불러오는 중입니다.</Lead></Screen>;
   if (token && modelId && error && !m) return <Screen><Banner tone="danger" text={error} /><Button title="다시 불러오기" onPress={() => setReload((n) => n + 1)} /></Screen>;
 
@@ -1340,6 +1415,11 @@ export function AdminModelEdit({ route, navigation }) {
       Alert.alert('모델명, 분류와 운영 시간을 확인해 주세요');
       return;
     }
+    if (token && !location.trim()) { Alert.alert('대여 장소를 입력해 주세요'); return; }
+    // 서버가 받는 글자 수(ModelWriteRequest)
+    const tooLong = [['분류', category, 20], ['모델명', name, 100], ['제조사', maker, 50], ['활용 목적', purpose, 200], ['대여 장소', location, 100], ['연락처', contact, 30]]
+      .find(([, v, max]) => v.trim().length > max);
+    if (tooLong) { Alert.alert(`${tooLong[0]}은(는) ${tooLong[2]}자까지 입력할 수 있습니다`); return; }
     const [openTime, closeTime] = time.split('~');
     const data = {
       name: name.trim(),
@@ -1351,15 +1431,22 @@ export function AdminModelEdit({ route, navigation }) {
       operatingTime: time,
       openTime,
       closeTime,
-      rentalType: token ? (type === '장기' ? 'LONG_TERM' : 'NORMAL') : type,
+      // 서버 대여 종류는 GENERAL·LONG_TERM. 대여 칸 간격은 필수라 기존 값(새 모델은 60분)을 보낸다
+      rentalType: token ? (type === '장기' ? 'LONG_TERM' : 'GENERAL') : type,
       multiDay: multi,
       carryOut: carry,
+      // 이 화면에 없는 칸은 기존 값을 그대로 보내서 저장할 때 지워지지 않게 한다
+      ...(token ? { intervalMinutes: m?.intervalMinutes ?? 60, guide: m?.guide ?? null, purchaseYear: m?.purchaseYear ?? null, maxRentalDays: m?.maxRentalDays ?? null, maxRentalMinutes: m?.maxRentalMinutes ?? null } : {}),
     };
     try {
       if (token) {
-        if (m) await adminApi.updateModel(token, m.id, data);
-        else await adminApi.createModel(token, data);
-        navigation.goBack();
+        if (m) { await adminApi.updateModel(token, m.id, data); navigation.goBack(); return; }
+        // 새 모델은 저장 뒤 바로 그 모델 화면으로 넘어가 사진·기기를 이어서 등록한다
+        const created = await adminApi.createModel(token, data);
+        if (created?.id) {
+          navigation.replace('AdminModelEdit', { modelId: created.id });
+          Alert.alert('모델을 추가했습니다', '이어서 사진과 개별 기기를 등록해 주세요.');
+        } else navigation.goBack();
         return;
       }
       run((prev) => {
@@ -1495,18 +1582,46 @@ export function AdminModelEdit({ route, navigation }) {
     });
   };
 
+  // 모델 사진 올리기: 앨범에서 고른 사진을 서버에 올리고 모델 정보를 다시 불러온다(서버 기준 모델당 3장, 장당 10MB, JPG·PNG)
+  const addPhoto = async () => {
+    try {
+      const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
+      const a = res.canceled ? null : res.assets?.[0];
+      if (!a?.uri) return;
+      const form = new FormData();
+      if (Platform.OS === 'web') {
+        const file = a.file || await (await fetch(a.uri)).blob();
+        form.append('image', file, a.fileName || 'photo.jpg');
+      } else {
+        const png = a.mimeType === 'image/png' || /\.png$/i.test(a.uri);
+        form.append('image', new File(a.uri), a.fileName || (png ? 'photo.png' : 'photo.jpg'));
+      }
+      setUploading(true);
+      await adminApi.uploadModelImages(token, m.id, form);
+      setReload((n) => n + 1);
+    } catch (e) {
+      Alert.alert('사진을 올리지 못했습니다', e.message || '사진 형식(JPG·PNG)과 크기(10MB 이하)를 확인해 주세요.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
   const units = m?.units || [];
   const imageUrls = token ? (m?.imageUrls || (m?.thumbnailUrl ? [m.thumbnailUrl] : [])) : [];
 
   return (
     <Screen>
-      <Title>{m ? '모델 수정' : '모델 추가'}</Title>
       {token && imageUrls.length ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.imageRow}>
           {imageUrls.map((url, idx) => (
             <EquipmentImage key={`${url}-${idx}`} model={{ ...m, imageId: null }} uri={toFullUrl(url)} style={s.editImage} />
           ))}
         </ScrollView>
+      ) : null}
+      {token && m ? (
+        imageUrls.length >= 3
+          ? <Lead>모델 사진은 3장까지 올릴 수 있습니다.</Lead>
+          : <Button title={uploading ? '사진 올리는 중...' : `사진 추가 (${imageUrls.length}/3)`} kind="secondary" icon="image-outline" compact disabled={uploading} onPress={addPhoto} />
       ) : null}
       <Field label="모델명" value={name} onChangeText={setName} />
       <Field label="분류" value={category} onChangeText={setCategory} />
@@ -1529,7 +1644,7 @@ export function AdminModelEdit({ route, navigation }) {
               return (
                 <Card key={u.id} style={s.card}>
                   <Text style={s.heading}>{u.name}</Text>
-                  <Text style={s.meta}>{uCode} · {u.condition}</Text>
+                  <Text style={s.meta}>{uCode} · {CONDITION_LABEL[u.condition] || u.condition}</Text>
                   <Field label="기기명 수정" value={unitNames[u.id] ?? u.name} onChangeText={(v) => setUnitNames((x) => ({ ...x, [u.id]: v }))} />
                   {unitNames[u.id] && unitNames[u.id] !== u.name ? <Button title="기기명 저장" kind="secondary" onPress={() => saveUnitName(u)} /> : null}
                   <View style={s.row}>
@@ -1562,8 +1677,8 @@ export function AdminNoticesScreen({ navigation }) {
     let active = true;
     setLoading(true);
     setError('');
-    adminApi.getNotices(token, { page: 0, size: 50 }).then((data) => {
-      if (active) setServerNotices(asList(data));
+    allPages((page) => adminApi.getNotices(token, { page, size: 100 })).then((items) => {
+      if (active) setServerNotices(items);
     }).catch((e) => {
       if (active) setError(e.message || '공지 목록을 불러오지 못했습니다.');
     }).finally(() => {
@@ -1620,9 +1735,9 @@ export function AdminNoticeEdit({ route, navigation }) {
     if (!token || !noticeId || passed) return;
     let active = true;
     setLoading(true);
-    adminApi.getNotices(token, { page: 0, size: 100 }).then((data) => {
+    allPages((page) => adminApi.getNotices(token, { page, size: 100 })).then((items) => {
       if (!active) return;
-      const found = asList(data).find((x) => String(x.id) === String(noticeId));
+      const found = items.find((x) => String(x.id) === String(noticeId));
       if (found) {
         setServerNotice(found);
         setTitle(found.title || '');
@@ -1751,7 +1866,7 @@ export function AdminStatsScreen() {
               <Card>
                 {[
                   ['전체 대여', stats.totalRentals ?? statuses.reduce((a, k) => a + statusCount(k), 0)],
-                  ['전체 모델', stats.totalModels ?? stats.modelCount ?? '-'],
+                  ['전체 모델', stats.models ?? stats.totalModels ?? stats.modelCount ?? '-'],
                   ['정상 기기', stats.normalUnits ?? stats.availableUnits ?? '-'],
                   ['학생증 승인 대기', stats.pendingStudents ?? '-'],
                   ['답변 대기 문의', stats.unansweredInquiries ?? '-'],
@@ -1823,11 +1938,11 @@ export function AdminRequestsScreen({ route }) {
     let active = true;
     setLoading(true);
     setError('');
-    const fetcher = type === 'inquiries'
-      ? adminApi.getInquiries(token, { page: 0, size: 50 })
-      : adminApi.getPurchaseRequests(token, { page: 0, size: 50 });
-    fetcher.then((data) => {
-      if (active) setServerRecords(asList(data));
+    const fetcher = allPages((page) => (type === 'inquiries'
+      ? adminApi.getInquiries(token, { page, size: 100 })
+      : adminApi.getPurchaseRequests(token, { page, size: 100 })));
+    fetcher.then((items) => {
+      if (active) setServerRecords(items);
     }).catch((e) => {
       if (active) setError(e.message || '요청 목록을 불러오지 못했습니다.');
     }).finally(() => {
@@ -1842,8 +1957,8 @@ export function AdminRequestsScreen({ route }) {
     if (!responses[x.id]?.trim()) { Alert.alert('답변을 입력해 주세요'); return; }
     try {
       if (token) {
-        if (type === 'inquiries') await adminApi.answerInquiry(token, x.id, { answer: responses[x.id].trim() });
-        else await adminApi.answerPurchaseRequest(token, x.id, { answer: responses[x.id].trim() });
+        if (type === 'inquiries') await adminApi.answerInquiry(token, x.id, { response: responses[x.id].trim() });
+        else await adminApi.answerPurchaseRequest(token, x.id, { response: responses[x.id].trim() });
         setResponses((p) => ({ ...p, [x.id]: '' }));
         setReload((n) => n + 1);
         Alert.alert('답변 등록 완료', '학생에게 알림을 보냈습니다.');
@@ -1939,7 +2054,8 @@ export function AdminOperationsScreen({ navigation }) {
     setError('');
     if (tab === 'holiday') {
       adminApi.getHolidays(token, { from: fromStr, to: toStr }).then((data) => {
-        if (active) setServerHolidays(asList(data));
+        // 화면이 쓰는 모양으로 맞춘다. 운영하기로 바꾼 공휴일(openOverride)은 휴무가 아니다
+        if (active) setServerHolidays(asList(data).map((h) => ({ ...h, reason: h.name, kind: h.source === 'PUBLIC' ? 'public' : 'temp' })));
       }).catch((e) => {
         if (active) setError(e.message || '휴무일 목록을 불러오지 못했습니다.');
       }).finally(() => {
@@ -1957,9 +2073,10 @@ export function AdminOperationsScreen({ navigation }) {
     return () => { active = false; };
   }, [token, tab, fromStr, toStr, reload]));
 
-  const holidays = token ? serverHolidays : state.holidays;
+  const holidays = token ? serverHolidays.filter((h) => !h.openOverride) : state.holidays;
   const key = (d) => policy.dateKey(d);
   const holidayOf = (d) => holidays.find((h) => h.date === key(d));
+  const openedPublic = (d) => (token ? serverHolidays.find((h) => h.date === key(d) && h.openOverride) : null);
   const prefix = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}`;
   const weekday = (k) => ![0, 6].includes(new Date(`${k}T12:00:00`).getDay());
   const monthHolidays = holidays.filter((h) => String(h.date || '').startsWith(prefix) && weekday(h.date)).sort((a, b) => a.date.localeCompare(b.date));
@@ -1969,11 +2086,11 @@ export function AdminOperationsScreen({ navigation }) {
 
   const saveHoliday = () => {
     const k = key(picked);
-    const why = reason.trim() || '운영 휴무';
+    const why = reason.trim() || (picked && openedPublic(picked)?.name) || '운영 휴무';
     if (token) {
       const go = async () => {
         try {
-          await adminApi.addHoliday(token, { date: k, reason: why });
+          await adminApi.addHoliday(token, { date: k, name: why });
           setPicked(null);
           setReload((n) => n + 1);
         } catch (e) {
@@ -2068,16 +2185,18 @@ export function AdminOperationsScreen({ navigation }) {
             ) : monthHolidays.length ? (
               <List>
                 {monthHolidays.map((h) => (
-                  <LinkRow key={h.date} title={formatDay(new Date(`${h.date}T12:00:00`))} subtitle={`${isPublicHoliday(h) ? '공휴일' : '임시 휴무'} · ${h.reason || ''}`} onPress={() => open(new Date(`${h.date}T12:00:00`))} />
+                  <LinkRow key={h.date} title={formatDay(new Date(`${h.date}T12:00:00`))} subtitle={[isPublicHoliday(h) ? '공휴일' : '임시 휴무', h.reason].filter(Boolean).join(' · ')} onPress={() => open(new Date(`${h.date}T12:00:00`))} />
                 ))}
               </List>
             ) : (
               <Text style={s.meta}>이 달에는 등록한 휴무일이 없습니다.</Text>
             )}
           </Section>
-          <Sheet visible={!!picked} onClose={() => setPicked(null)} title={picked ? `${formatDay(picked)}${pickedHoliday ? (isPublicHoliday(pickedHoliday) ? ' · 공휴일' : ' · 임시 휴무') : ''}` : ''}>
-            <Field label="휴무 사유" value={reason} onChangeText={setReason} placeholder="예: 기자재실 정기 점검" />
-            <Button title={pickedHoliday ? '사유 저장' : '휴무로 지정'} onPress={saveHoliday} />
+          <Sheet visible={!!picked} onClose={() => setPicked(null)} title={picked ? `${formatDay(picked)}${pickedHoliday ? (isPublicHoliday(pickedHoliday) ? ' · 공휴일' : ' · 임시 휴무') : picked && openedPublic(picked) ? ` · ${openedPublic(picked).name} (운영함)` : ''}` : ''}>
+            {pickedHoliday && isPublicHoliday(pickedHoliday) ? null : picked && openedPublic(picked) ? (
+              <Text style={s.meta}>공휴일이지만 운영하기로 바꾼 날입니다. 다시 쉬려면 아래 버튼을 누르세요.</Text>
+            ) : <Field label="휴무 사유" value={reason} onChangeText={setReason} placeholder="예: 기자재실 정기 점검" />}
+            {pickedHoliday && isPublicHoliday(pickedHoliday) ? null : <Button title={pickedHoliday ? '사유 저장' : picked && openedPublic(picked) ? '다시 휴무로' : '휴무로 지정'} onPress={saveHoliday} />}
             {pickedHoliday ? <Button title={isPublicHoliday(pickedHoliday) ? '이 날은 운영함 (공휴일 해제)' : '휴무 해제'} kind="secondary" onPress={removeHoliday} /> : null}
           </Sheet>
         </>
@@ -2156,7 +2275,7 @@ export function AdminModelHours({ route, navigation }) {
   today.setHours(0, 0, 0, 0);
   const defaultOpTime = m.operatingTime || (m.openTime && m.closeTime ? `${m.openTime}~${m.closeTime}` : '09:00~20:00');
   const hourList = token
-    ? serverHours.map((h) => ({ ...h, start: h.startTime || h.start, end: h.endTime || h.end }))
+    ? serverHours.map((h) => ({ ...h, start: h.openTime || h.start, end: h.closeTime || h.end }))
     : state.hours.filter((h) => h.modelId === m.id);
   const base = hourList.find((h) => !h.date);
   const dated = hourList.filter((h) => h.date && h.date >= policy.dateKey(today)).sort((a, b) => a.date.localeCompare(b.date));
@@ -2204,7 +2323,7 @@ export function AdminModelHours({ route, navigation }) {
     if (token) {
       const go = async () => {
         try {
-          await adminApi.updateModelHours(token, m.id, { date: mode === 'date' ? date : null, startTime: start, endTime: end });
+          await adminApi.updateModelHours(token, m.id, { date: mode === 'date' ? date : null, openTime: start, closeTime: end });
           setHours('');
           setReload((n) => n + 1);
           Alert.alert('저장했습니다', mode === 'date' ? `${formatDay(new Date(`${date}T12:00:00`))} ${start}~${end}` : `기본 운영 시간 ${start}~${end}`);
@@ -2251,20 +2370,31 @@ export function AdminModelHours({ route, navigation }) {
   );
 }
 
+// 서버 학생 정보는 정지를 suspension { suspended, until, untilReturn }으로 준다. 예시 데이터는 suspendedUntil·suspendedUntilReturn을 쓴다
+const WARNING_KIND = { LATE: '반납 연체', NO_SHOW: '예약 미수령', DAMAGE: '기기 훼손' };
+const suspOf = (u) => ({
+  until: u?.suspension?.until ?? u?.suspendedUntil ?? null,
+  untilReturn: !!(u?.suspension?.untilReturn ?? u?.suspendedUntilReturn),
+  suspended: !!(u?.suspension?.suspended ?? u?.suspended ?? u?.suspendedUntil ?? u?.suspendedUntilReturn),
+});
+// 서버 관리 기록 문장에 섞인 영어 상태값(RESERVED -> CANCELLED 등)을 한국어로 바꿔 보여 준다
+const AUDIT_WORDS = { RESERVED: '예약', RENTING: '대여 중', RETURNED: '반납 완료', CANCELLED: '취소', NO_SHOW: '미수령', WAITING: '앞 사용자 반납 대기', NORMAL: '정상', INSPECTION: '점검', DAMAGED: '파손', LOST: '분실', RETIRED: '폐기' };
+const auditText = text => String(text).replace(/\b[A-Z_]{4,}\b/g, w => AUDIT_WORDS[w] || w).replace(/ ?-> ?/g, ' → ').replace(/^대여 (\d+):/, '대여 $1번:');
 const AUDIT_LABEL = {
-  PICKUP: '예약자 대여 처리', WALK_IN: '현장 대여 처리', RETURN: '반납 처리', ARRIVED_WAITING: '도착 확인',
+  CANCEL: '예약 취소', PICKUP: '예약자 대여 처리', WALK_IN: '현장 대여 처리', RETURN: '반납 처리', ARRIVED_WAITING: '도착 확인',
   DAMAGE_DISCOVERY: '파손 발견', DAMAGE_DISCOVERED: '파손 발견', NO_SHOW_CORRECTION: '미수령 정정',
   CORRECT_NO_SHOW: '미수령 정정', RETURN_CORRECTION: '반납 시각 정정', CORRECT_RETURN: '반납 시각 정정',
   UNIT_CONDITION: '기기 상태 변경', UNIT_EDIT: '기기 정보 수정', MODEL_ADD: '기자재 추가', MODEL_EDIT: '기자재 수정',
   MODEL_ARCHIVE: '기자재 보관 처리', CAPACITY: '대여 수량 변경', OPERATIONS: '운영 일정 변경',
   WARNING_REVOKE: '경고 취소', WITHDRAW: '회원 탈퇴', APPROVE_STAFF: '관리자 승인', REJECT_STAFF: '관리자 거절',
+  APPROVE_STUDENT: '학생증 승인', REJECT_STUDENT: '학생증 반려', STUDENT_EDIT: '학생 정보 수정',
 };
 const AUDIT_ACTIONS_BY_KIND = {
-  대여: 'PICKUP,WALK_IN,ARRIVED_WAITING,NO_SHOW_CORRECTION,CORRECT_NO_SHOW',
+  대여: 'PICKUP,WALK_IN,CANCEL,ARRIVED_WAITING,NO_SHOW_CORRECTION,CORRECT_NO_SHOW',
   반납: 'RETURN,RETURN_CORRECTION,CORRECT_RETURN,DAMAGE_DISCOVERY,DAMAGE_DISCOVERED',
   기기: 'UNIT_CONDITION,UNIT_EDIT,MODEL_ADD,MODEL_EDIT,MODEL_ARCHIVE,CAPACITY',
   운영: 'OPERATIONS',
-  학생: 'WARNING_REVOKE,WITHDRAW',
+  학생: 'WARNING_REVOKE,WITHDRAW,APPROVE_STUDENT,REJECT_STUDENT,STUDENT_EDIT',
   관리자: 'APPROVE_STAFF,REJECT_STAFF',
 };
 const CONDITION_LABEL = { NORMAL: '정상', DAMAGED: '파손', INSPECTION: '점검 중' };
@@ -2299,23 +2429,42 @@ export function AdminAuditScreen() {
   const [draft, setDraft] = useState({ start: null, end: null });
   const [offset, setOffset] = useState(0);
   const [serverLogs, setServerLogs] = useState([]);
+  const [logPage, setLogPage] = useState({ page: 0, totalPages: 1 });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
+  const auditParams = (page) => {
+    const params = { page, size: 100 };
+    if (kind !== '전체' && AUDIT_ACTIONS_BY_KIND[kind]) params.actions = AUDIT_ACTIONS_BY_KIND[kind];
+    if (range?.start) {
+      params.from = dateYmd(range.start);
+      params.to = dateYmd(range.end || range.start);
+    }
+    return params;
+  };
+  const loadMoreLogs = async () => {
+    const params = auditParams(logPage.page + 1);
+    try {
+      setLoading(true);
+      const data = await adminApi.getAuditLogs(token, params);
+      setServerLogs((prev) => [...prev, ...asList(data).filter((x) => !prev.some((y) => y.id === x.id))]);
+      setLogPage({ page: params.page, totalPages: data?.page?.totalPages ?? params.page + 1 });
+    } catch (e) {
+      Alert.alert('더 불러오지 못했습니다', e.message);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useFocusEffect(useCallback(() => {
     if (!token) return;
     let active = true;
     setLoading(true);
     setError('');
-    const params = { page: 0, size: 100 };
-    if (kind !== '전체' && AUDIT_ACTIONS_BY_KIND[kind]) params.actions = AUDIT_ACTIONS_BY_KIND[kind];
-    if (range?.start) {
-      params.from = dateYmd(range.start);
-      params.to = dateYmd(range.end || range.start);
-    }
-    adminApi.getAuditLogs(token, params).then((data) => {
-      if (active) setServerLogs(asList(data));
+    adminApi.getAuditLogs(token, auditParams(0)).then((data) => {
+      if (!active) return;
+      setServerLogs(asList(data));
+      setLogPage({ page: 0, totalPages: data?.page?.totalPages ?? 1 });
     }).catch((e) => {
       if (active) setError(e.message || '관리 기록을 불러오지 못했습니다.');
     }).finally(() => {
@@ -2386,7 +2535,7 @@ export function AdminAuditScreen() {
             {g.items.map((x) => (
               <Card key={x.id} style={s.card}>
                 <Text style={s.heading}>{AUDIT_LABEL[x.action] || x.action}</Text>
-                <Text style={s.meta} numberOfLines={2}>{token ? (x.summary || x.detail || x.description || '') : auditDetail(state, x)}</Text>
+                <Text style={s.meta} numberOfLines={2}>{token ? auditText(x.summary || x.detail || x.description || '') : auditDetail(state, x)}</Text>
                 <Text style={s.meta}>{token ? (x.actorName || '관리자') : (state.users.find((u) => u.id === x.actorId)?.name || '알 수 없음')} · {formatTime(atOf(x))}</Text>
               </Card>
             ))}
@@ -2395,6 +2544,7 @@ export function AdminAuditScreen() {
       ) : (
         <Empty title={sourceLogs.length ? '이 조건에 맞는 기록이 없습니다' : '남은 기록이 없습니다'} body={sourceLogs.length ? '종류나 기간을 바꿔 보세요.' : '수령, 반납, 기기 상태 변경 같은 처리가 여기에 쌓입니다.'} />
       )}
+      {token && logPage.page + 1 < logPage.totalPages ? <Button title={loading ? '불러오는 중...' : '이전 기록 더 보기'} kind="secondary" disabled={loading} onPress={loadMoreLogs} /> : null}
       <Sheet visible={open} onClose={() => setOpen(false)} title="기간 선택">
         <View style={s.calHead}>
           <Pressable accessibilityRole="button" accessibilityLabel="이전 달" disabled={offset <= -24} onPress={() => setOffset((v) => v - 1)} hitSlop={8} style={({ pressed }) => [s.calArrow, pressed && s.calPressed, offset <= -24 && { opacity: 0.3 }]}>
@@ -2440,6 +2590,7 @@ export function AdminReturnLookup({ route, navigation }) {
   const [code, setCode] = useState('');
   const [scanning, setScanning] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [choices, setChoices] = useState([]);
   const pickup = route.params?.mode === 'pickup';
 
   useEffect(() => {
@@ -2448,6 +2599,7 @@ export function AdminReturnLookup({ route, navigation }) {
 
   const open = async (value) => {
     const v = String(value).trim();
+    setChoices([]);
     if (!v) {
       Alert.alert(pickup ? '기기 고유 번호나 학번을 입력해 주세요' : '기기 고유 번호를 입력해 주세요');
       return;
@@ -2457,15 +2609,15 @@ export function AdminReturnLookup({ route, navigation }) {
       try {
         let found = null;
         if (pickup) {
+          // 학번·기기 번호 둘 다로 찾는다. '없음(404)'만 빈 결과로 보고, 그 밖의 실패는 조회 실패로 알린다
           const isStudentNum = /^\d{6,}$/.test(v);
-          let res = await adminApi.lookupPickups(token, isStudentNum ? { studentNumber: v } : { unitCode: v }).catch(() => null);
-          let items = asList(res);
-          if (!items.length && res?.id) items = [res];
-          if (!items.length) {
-            res = await adminApi.lookupPickups(token, isStudentNum ? { unitCode: v } : { studentNumber: v }).catch(() => null);
-            items = asList(res);
-            if (!items.length && res?.id) items = [res];
-          }
+          const lookup = async (params) => {
+            try { return asList(await adminApi.lookupPickups(token, params)); } catch (e) { if (e.status === 404) return []; throw e; }
+          };
+          let items = await lookup(isStudentNum ? { studentNumber: v } : { unitCode: v });
+          if (!items.length) items = await lookup(isStudentNum ? { unitCode: v } : { studentNumber: v });
+          // 오늘 받을 예약이 여러 건이면 자동으로 고르지 않고 목록에서 관리자가 고른다
+          if (items.length > 1) { setChoices(items); return; }
           found = items[0] || null;
         } else {
           const res = await adminApi.lookupReturns(token, { unitCode: v });
@@ -2508,6 +2660,18 @@ export function AdminReturnLookup({ route, navigation }) {
         </Card>
         <Button title="카메라 열기" icon="qr-code-outline" disabled={loading} onPress={() => setScanning(true)} />
       </Section>
+      {choices.length ? (
+        <Section title={`수령할 예약 ${choices.length}건 · 처리할 예약을 고르세요`}>
+          <List>
+            {choices.map((x, i) => (
+              <React.Fragment key={x.id}>
+                {i ? <ListLine /> : null}
+                <LinkRow title={`${x.student?.name || '탈퇴 회원'} · ${x.modelName || '기자재'}`} subtitle={formatWhen(normalizeBookingForWhen(x), 'start')} onPress={() => { setChoices([]); setCode(''); navigation.navigate('AdminHandoff', { bookingId: x.id }); }} />
+              </React.Fragment>
+            ))}
+          </List>
+        </Section>
+      ) : null}
       <Section title={pickup ? '고유 번호나 학번으로 찾기' : '고유 번호로 찾기'}>
         <Field label={pickup ? '기기 고유 번호 또는 학번' : '기기 고유 번호'} value={code} onChangeText={setCode} placeholder={pickup ? '기기에 붙은 번호 또는 학번' : '기기에 붙은 고유 번호'} />
         <Button title={loading ? '찾는 중...' : '예약 찾기'} disabled={loading} onPress={() => open(code)} />
@@ -2564,7 +2728,7 @@ export function AdminReturnCorrection({ route, navigation }) {
   const submit = async () => {
     try {
       if (token) {
-        await adminApi.correctReturn(token, b.id, { returnedAt: new Date(time).toISOString() });
+        await adminApi.correctReturn(token, b.id, { actualReturnedAt: toKst(time) });
         Alert.alert('정정 완료', '실제 반납 시간과 연체 경고가 다시 계산되었습니다.', [{ text: '확인', onPress: () => navigation.goBack() }]);
         return;
       }
@@ -2651,7 +2815,7 @@ const s = StyleSheet.create({
   modeText: { fontSize: 12, lineHeight: 18, color: c.muted, textAlign: 'center' },
   scanCard: { alignItems: 'center', paddingVertical: 24, gap: 8 },
   pickWrap: { position: 'relative', zIndex: 20 },
-  pickDrop: { position: 'absolute', top: 84, left: 0, right: 0, maxHeight: 264, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, borderRadius: 12, overflow: 'hidden', shadowColor: c.primary, shadowOpacity: 0.08, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 4 },
+  pickDrop: { position: 'absolute', top: 84, left: 0, right: 0, maxHeight: 264, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, borderRadius: 12, overflow: 'hidden', shadowColor: c.shadow, shadowOpacity: 0.08, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: Platform.OS === 'android' ? 0 : 4 },
   pickRow: { minHeight: 52, justifyContent: 'center', paddingHorizontal: 16, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: c.border },
   pickRowPressed: { backgroundColor: c.softPress },
   pickName: { fontSize: 14, fontWeight: '700', color: c.ink },
