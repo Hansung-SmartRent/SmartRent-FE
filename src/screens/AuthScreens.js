@@ -33,7 +33,7 @@ function DemoPasswordScreen({navigation}){
  return <Screen><Field label="등록된 학교 이메일" value={email} onChangeText={setEmail} keyboardType="email-address"/><Button title="인증 코드 발급" kind="secondary" onPress={send}/>{sent?<><View style={s.sent}><Text style={s.sentTitle}>학교 이메일로 인증 코드를 보냈습니다</Text><Text style={s.sentMeta}>5분 안에 입력해 주세요</Text></View><Field label="인증 코드" note={`예시 코드: ${sent.code}`} value={code} onChangeText={setCode} keyboardType="number-pad" maxLength={6}/><Field label="새 비밀번호 (8자 이상)" value={newPassword} onChangeText={setNewPassword} secureTextEntry/><Field label="새 비밀번호 확인" note={newPassword2&&newPassword!==newPassword2?'비밀번호가 다릅니다':undefined} value={newPassword2} onChangeText={setNewPassword2} secureTextEntry placeholder="한 번 더 입력"/><Button title="비밀번호 변경" onPress={change}/></>:null}</Screen>;
 }
 const s=StyleSheet.create({waitHeader:{height:64,marginTop:-12,justifyContent:'center'},waitHeaderText:{fontSize:17,fontWeight:'700',color:c.ink},links:{flexDirection:'row',justifyContent:'center',alignItems:'center',gap:12},link:{minHeight:44,justifyContent:'center',paddingHorizontal:4},linkText:{fontSize:14,fontWeight:'500',color:c.muted},linkBar:{width:1,height:12,backgroundColor:c.border},section:{fontSize:17,color:c.ink,fontWeight:'700',marginTop: 28,marginBottom: 8},hint:{fontSize:12,color:c.muted,marginTop: 12},sent:{backgroundColor:c.soft,borderRadius:12,padding: 12,gap: 4},sentTitle:{fontSize:14,fontWeight:'700',color:c.ink},sentMeta:{fontSize:13,color:c.muted},sentCode:{fontSize:12,color:c.muted}});
-function DemoResubmitScreen({navigation}){const{currentUser,run}=useApp();const[photo,setPhoto]=useState(null);if(!currentUser||currentUser.approval!=='rejected')return <Screen><Title>재제출</Title><Banner text="반려된 학생 계정에서 다시 제출할 수 있습니다."/></Screen>;return <Screen><Banner tone="warn" text={`반려 사유: ${currentUser.rejectReason||'정보를 다시 확인해 주세요.'}`}/><StudentIdPicker value={photo} onChange={setPhoto}/><Button title="관리자에게 다시 제출" disabled={!photo} onPress={()=>{run(s=>({...s,users:s.users.map(u=>u.id===currentUser.id?{...u,approval:'pending',studentIdPhoto:photo,rejectReason:''}:u)}));Alert.alert('재제출 완료','관리자가 다시 확인한 뒤 승인됩니다.');navigation.goBack();}}/></Screen>}
+function DemoResubmitScreen({navigation}){const{currentUser,run}=useApp();const[photo,setPhoto]=useState(null);if(!currentUser||currentUser.approval!=='rejected')return <Screen><Banner text="반려된 학생 계정에서 다시 제출할 수 있습니다."/></Screen>;return <Screen><Banner tone="warn" text={`반려 사유: ${currentUser.rejectReason||'정보를 다시 확인해 주세요.'}`}/><StudentIdPicker value={photo} onChange={setPhoto}/><Button title="관리자에게 다시 제출" disabled={!photo} onPress={()=>{run(s=>({...s,users:s.users.map(u=>u.id===currentUser.id?{...u,approval:'pending',studentIdPhoto:photo,rejectReason:''}:u)}));Alert.alert('재제출 완료','관리자가 다시 확인한 뒤 승인됩니다.');navigation.goBack();}}/></Screen>}
 // 직원이 관리자 권한을 요청한 뒤 기존 관리자가 승인하기 전까지 보는 화면
 // 뒤로 갈 곳이 없는 화면이라 기본 제목줄 대신 왼쪽 정렬 제목줄을 직접 그린다(아이폰 기본 제목줄은 제목을 가운데로만 둠)
 export function StaffWaitScreen() {
@@ -183,7 +183,7 @@ function ServerPasswordScreen({ navigation, accountEmail }) {
     try {
       if (accountEmail) await accountApi.changePassword({ code, newPassword });
       else await accountApi.resetPassword({ email: sent.email, code, newPassword });
-      Alert.alert('비밀번호 변경 완료');
+      Alert.alert('비밀번호 변경 완료', accountEmail ? '다음 로그인부터 새 비밀번호를 쓰세요.' : '새 비밀번호로 로그인해 주세요.');
       navigation.goBack();
     } catch (error) { Alert.alert('비밀번호 변경 실패', apiError(error)); }
     finally { setBusy(false); }

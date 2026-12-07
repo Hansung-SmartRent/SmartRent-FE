@@ -4,11 +4,14 @@ import { Ionicons } from '@expo/vector-icons';
 import { Banner, BellButton, Button, Lead, Card, Collapse, MoreToggle, Empty, EquipmentImage, ErrorBanner, formatDate, formatRange, formatWhen, Screen, Section, Title, Pill, bookingStatus, Text } from '../design/components';
 import { colors as c } from '../design/tokens';
 import { accountApi, screenProfile, unreadNotifications, updateMe, useAccountQuery } from '../api/accountApi';
+import { rentalApi } from '../api/rentalApi';
 import { useApp } from '../state/AppProvider';
 
 const loadRenting = () => accountApi.rentals('RENTING');
 const loadReserved = () => accountApi.rentals('RESERVED');
 const localRental = rental => ({ ...rental, start: rental.startAt, end: rental.endAt });
+// 대여 응답에는 사진이 없어서 기자재 목록의 썸네일을 모델 번호로 찾아 붙인다
+const loadModels = () => rentalApi.getModels(null);
 
 export default function HomeScreen({ navigation }) {
   const { state, currentUser: sessionUser, policy, run } = useApp();
@@ -28,10 +31,11 @@ export default function HomeScreen({ navigation }) {
   const reserved = useAccountQuery(loadReserved, accountId);
   const notifications = useAccountQuery(unreadNotifications, accountId);
   const notices = useAccountQuery(accountApi.notices, accountId);
+  const models = useAccountQuery(loadModels, accountId);
   const currentUser = server ? screenProfile(state.user) : sessionUser;
   React.useEffect(() => { if (profile.data) updateMe(run, profile.data); }, [profile.data, run]);
   const failed = [profile, renting, reserved, notifications, notices, holidays].filter(query => query.error);
-  const modelFor = booking => server ? { name: booking.modelName } : state.models.find(model => model.id === booking.modelId);
+  const modelFor = booking => server ? { name: booking.modelName, thumbnailUrl: (models.data || []).find(model => model.id === booking.modelId)?.thumbnailUrl || null } : state.models.find(model => model.id === booking.modelId);
   const own = server ? [...(renting.data || []), ...(reserved.data || [])].map(localRental) : state.bookings.filter(b => b.userId === currentUser.id);
   const active = own.filter(b => b.status === 'RENTING');
   // 달력 선: 예약·대여가 걸친 날을 이어진 선으로 그린다. 장기 대여는 6개월 내내 이어지므로 예약은 받는 날, 대여 중은 반납일만 짧게 표시한다
@@ -56,7 +60,7 @@ export default function HomeScreen({ navigation }) {
 }
 function RentingCard({ booking, model, navigation }) {
   return <Card accessibilityLabel={`${model?.name || '기자재'} 대여 상세 보기`} onPress={() => navigation.navigate('RentalDetail', { bookingId: booking.id })}>
-    <View style={s.rentingTop}><EquipmentImage model={model} style={s.rentingImage} /><View style={s.flex}><View style={s.row}><Text style={s.cardTitle} numberOfLines={2}>{model?.name}</Text><Pill text={bookingStatus(booking).label} tone={bookingStatus(booking).tone==='danger'?'danger':'good'} /></View><Text style={s.muted}>반납 예정 {formatWhen(booking,'end')}</Text></View></View>
+    <View style={s.rentingTop}><EquipmentImage model={model} uri={model?.thumbnailUrl || undefined} style={s.rentingImage} /><View style={s.flex}><View style={s.row}><Text style={s.cardTitle} numberOfLines={2}>{model?.name}</Text><Pill text={bookingStatus(booking).label} tone={bookingStatus(booking).tone==='danger'?'danger':'good'} /></View><Text style={s.muted}>반납 예정 {formatWhen(booking,'end')}</Text></View></View>
     <Text style={s.action}>대여 상세 보기</Text>
   </Card>;
 }

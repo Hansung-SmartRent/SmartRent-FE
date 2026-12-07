@@ -13,9 +13,18 @@ export function createApiClient({ getSession, saveSession, clearSession, fetchIm
     if (token) headers.Authorization = `Bearer ${token}`;
     const form = typeof FormData !== 'undefined' && body instanceof FormData;
     if (body !== undefined && !form) headers['Content-Type'] = 'application/json';
-    const response = await fetchImpl(url.toString(), {
-      method, headers, body: body === undefined ? undefined : form ? body : JSON.stringify(body),
-    });
+    let response;
+    try {
+      response = await fetchImpl(url.toString(), {
+        method, headers, body: body === undefined ? undefined : form ? body : JSON.stringify(body),
+      });
+    } catch (cause) {
+      // 인터넷이 끊기면 fetch가 영어 문장(Network request failed)을 던진다. 화면에는 한국어로 보인다
+      const error = new Error('서버에 연결할 수 없습니다. 인터넷 연결을 확인해 주세요.');
+      error.cause = cause;
+      error.network = true;
+      throw error;
+    }
     const json = response.status === 204 ? null : await response.json().catch(() => null);
     if (!response.ok || json?.success === false) {
       const error = new Error(json?.message || `요청에 실패했습니다. (${response.status})`);
@@ -46,14 +55,15 @@ export function createApiClient({ getSession, saveSession, clearSession, fetchIm
     const refreshToken = getSession()?.refreshToken;
     const pending = (async () => {
       try {
-        if (!refreshToken) throw new Error('다시 로그인해 주세요.');
+        if (!refreshToken) { const error = new Error('다시 로그인해 주세요.'); error.status = 401; throw error; }
         const data = await send('/api/v1/auth/token/refresh', { method: 'POST', body: { refreshToken } });
         if (version !== generation) throw new Error('로그인 상태가 변경되었습니다.');
         const session = tokens(data);
         saveSession(session);
         return session.accessToken;
       } catch (error) {
-        if (version === generation) invalidate();
+        // 서버가 갱신 토큰을 거절한 경우(401·400)에만 로그아웃한다. 인터넷 끊김·서버 오류(5xx)면 로그인을 유지하고 다음 요청 때 다시 갱신한다
+        if (version === generation && (error.status === 401 || error.status === 400)) invalidate();
         throw error;
       }
     })();
