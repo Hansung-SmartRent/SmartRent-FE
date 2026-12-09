@@ -6,7 +6,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Image, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { unreadNotifications } from '../api/accountApi';
 import { adminApi } from '../api/adminApi';
-import { BASE_URL } from '../api/client';
+import { serverUrl } from '../api/client';
 import { toKst } from '../api/rentalApi';
 import {
   Banner, BellButton, Button, Card, CheckRow, Chip, ClockField, Collapse,
@@ -36,7 +36,7 @@ const allPages = async (fetchPage) => {
 const toFullUrl = (url) => {
   if (!url) return null;
   if (/^(https?|file|ph|content|blob|data):/.test(url)) return url;
-  return `${BASE_URL}${url.startsWith('/') ? '' : '/'}${url}`;
+  return `${serverUrl()}${url.startsWith('/') ? '' : '/'}${url}`;
 };
 
 const dateYmd = (d) => {

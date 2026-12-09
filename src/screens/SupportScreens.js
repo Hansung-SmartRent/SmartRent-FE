@@ -7,6 +7,7 @@ import {colors as c} from '../design/tokens';
 import {accountApi, apiError, screenProfile, updateMe, useAccountQuery} from '../api/accountApi';
 import { notificationDestination } from '../state/notificationDestination';
 import {useApp} from '../state/AppProvider';
+import { isSchoolEmail } from '../data/schools';
 function RequestScreen({ type }) {
   const { state, currentUser, run, policy } = useApp();
   const [title, setTitle] = useState(''), [body, setBody] = useState('');
@@ -86,7 +87,7 @@ export function ProfileScreen({navigation}){const{state,currentUser: sessionUser
       {currentUser.avatarUri?<Button title="기본 이미지로" kind="quiet" onPress={()=>{setSheet(false);setPhoto(null)}}/>:null}
     </Sheet>
   </Screen>}
-function DemoEmailChangeScreen({navigation}){const{state,currentUser,run,policy}=useApp();const[email,setEmail]=useState(''),[sent,setSent]=useState(null),[code,setCode]=useState('');const valid=x=>/^[^\s@]+@(?:hansung\.ac\.kr|hansung\.kr|hansung\.edu)$/i.test(x.trim());const send=()=>{const normalized=email.trim().toLowerCase();if(!valid(normalized)||state.users.some(u=>u.email?.toLowerCase()===normalized)){Alert.alert('새 학교 이메일을 확인해 주세요');return;}setSent({email:normalized,code:String(Math.floor(100000+Math.random()*900000)),at:Date.now()})};const save=()=>{if(/만료/.test(policy.demoOtpError(sent,email,code)||'')){Alert.alert('인증 코드가 만료되었습니다','코드를 다시 받아 주세요.');return;}if(!policy.validDemoOtp(sent,email,code)){Alert.alert('인증 코드를 확인해 주세요');return;}run(s=>({...s,users:s.users.map(u=>u.id===currentUser.id?{...u,email:sent.email}:u)}));Alert.alert('이메일 변경 완료');navigation.goBack()};return <Screen><Banner text="확인 코드는 화면에 표시됩니다. 5분 안에 입력해 주세요."/><Text style={s.meta}>현재 주소: {currentUser.email}</Text><Field label="새 학교 이메일" value={email} onChangeText={setEmail} keyboardType="email-address"/><Button title="인증 코드 발급·재발급" kind="secondary" onPress={send}/>{sent?<><View style={s.sent}><Text style={s.sentTitle}>학교 이메일로 인증 코드를 보냈습니다</Text><Text style={s.sentMeta}>5분 안에 입력해 주세요</Text></View><Field label="6자리 코드" note={`예시 코드: ${sent.code}`} value={code} onChangeText={setCode} keyboardType="number-pad" maxLength={6}/><Button title="이메일 변경" onPress={save}/></>:null}</Screen>}
+function DemoEmailChangeScreen({navigation}){const{state,currentUser,run,policy,school}=useApp();const[email,setEmail]=useState(''),[sent,setSent]=useState(null),[code,setCode]=useState('');const valid=x=>isSchoolEmail(school,x);const send=()=>{const normalized=email.trim().toLowerCase();if(!valid(normalized)||state.users.some(u=>u.email?.toLowerCase()===normalized)){Alert.alert('새 학교 이메일을 확인해 주세요');return;}setSent({email:normalized,code:String(Math.floor(100000+Math.random()*900000)),at:Date.now()})};const save=()=>{if(/만료/.test(policy.demoOtpError(sent,email,code)||'')){Alert.alert('인증 코드가 만료되었습니다','코드를 다시 받아 주세요.');return;}if(!policy.validDemoOtp(sent,email,code)){Alert.alert('인증 코드를 확인해 주세요');return;}run(s=>({...s,users:s.users.map(u=>u.id===currentUser.id?{...u,email:sent.email}:u)}));Alert.alert('이메일 변경 완료');navigation.goBack()};return <Screen><Banner text="확인 코드는 화면에 표시됩니다. 5분 안에 입력해 주세요."/><Text style={s.meta}>현재 주소: {currentUser.email}</Text><Field label="새 학교 이메일" value={email} onChangeText={setEmail} keyboardType="email-address"/><Button title="인증 코드 발급·재발급" kind="secondary" onPress={send}/>{sent?<><View style={s.sent}><Text style={s.sentTitle}>학교 이메일로 인증 코드를 보냈습니다</Text><Text style={s.sentMeta}>5분 안에 입력해 주세요</Text></View><Field label="6자리 코드" note={`예시 코드: ${sent.code}`} value={code} onChangeText={setCode} keyboardType="number-pad" maxLength={6}/><Button title="이메일 변경" onPress={save}/></>:null}</Screen>}
 const s=StyleSheet.create({card:{padding: 12,gap: 4},rowList:{gap: 8},unread:{borderColor:c.primary},heading:{fontSize:15,fontWeight:'700',color:c.ink},meta:{fontSize:12,color:c.muted},body:{fontSize:13,color:c.ink,lineHeight:20,marginVertical: 12},sent:{backgroundColor:c.soft,borderRadius:12,padding: 12,gap: 4},sentTitle:{fontSize:14,fontWeight:'700',color:c.ink},sentMeta:{fontSize:13,color:c.muted},sentCode:{fontSize:12,color:c.muted},dot:{width:8,height:8,borderRadius:4,backgroundColor:c.danger},reqHead:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap: 8},reqBody:{fontSize:14,color:c.ink,lineHeight:21},profileTop:{alignItems:'center',gap: 8,paddingVertical: 8},camBadge:{position:'absolute',right:0,bottom:0,width:32,height:32,borderRadius:16,backgroundColor:c.primary,alignItems:'center',justifyContent:'center',borderWidth:3,borderColor:c.bg},profileName:{fontSize:20,fontWeight:'800',color:c.ink,marginTop: 4},infoRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap: 12},infoLabel:{fontSize:13,color:c.muted},infoValue:{fontSize:14,color:c.ink,fontWeight:'600',flexShrink:1,textAlign:'right'}});
 
 function QueryStatus({ query }) {
@@ -186,13 +187,13 @@ export function EmailChangeScreen(props) {
 }
 
 function ServerEmailChangeScreen({ navigation }) {
-  const { currentUser, run } = useApp();
+  const { currentUser, run, school } = useApp();
   const [email, setEmail] = useState(''), [sent, setSent] = useState(null), [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const normalized = email.trim().toLowerCase();
   const send = async () => {
     if (busy) return;
-    if (!/^[^\s@]+@(?:hansung\.ac\.kr|hansung\.kr|hansung\.edu)$/i.test(normalized)) { Alert.alert('새 학교 이메일을 확인해 주세요'); return; }
+    if (!isSchoolEmail(school, normalized)) { Alert.alert('새 학교 이메일을 확인해 주세요'); return; }
     setBusy(true);
     try { const data = await accountApi.emailCode(normalized, 'EMAIL_CHANGE'); setSent({ email: normalized, expiresAt: data.expiresAt }); setCode(''); }
     catch (error) { Alert.alert('인증 코드 발급 실패', apiError(error)); }

@@ -3,11 +3,14 @@ import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { createSeed, SEED_VERSION } from '../data/seed';
-import { client, configureSession } from '../api/client';
-import { accountApi } from '../api/accountApi';
+import { client, configureServerUrl, configureSession } from '../api/client';
+import { defaultSchool, findSchool } from '../data/schools';
+import { accountApi, notifyPushReceived } from '../api/accountApi';
 import policy from './policy';
 
 const STORE_KEY = '@smartrent/demo/v3';
+// 고른 학교는 로그인 정보와 따로 저장한다(로그아웃·데이터 초기화에도 남는다)
+const SCHOOL_KEY = '@smartrent/school';
 const Context = createContext(null);
 const signedOut = { session: null, user: null, accessToken: null, refreshToken: null, accessTokenExpiresIn: null, accessTokenExpiresAt: null, pushToken: null };
 const fresh = () => ({ ...createSeed(), ...signedOut });
@@ -37,6 +40,7 @@ function useAndroidPush(accountId, stateRef, update) {
     let tokenRevision = 0;
     let notificationSubscription;
     let foregroundSubscription;
+    let receivedSubscription;
 
     const register = ({ type, data }) => {
       if (!active || signingOut.current || type !== 'android' || typeof data !== 'string' || !data || data === queued) return;
@@ -58,7 +62,7 @@ function useAndroidPush(accountId, stateRef, update) {
         notifications.setNotificationHandler({ handleNotification: async () => ({
           shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false,
         }) });
-        await notifications.setNotificationChannelAsync('default', { name: 'SmartRent 알림', importance: notifications.AndroidImportance.DEFAULT });
+        await notifications.setNotificationChannelAsync('default', { name: 'SmartRent 알림', importance: notifications.AndroidImportance.HIGH });
         const current = await notifications.getPermissionsAsync();
         if (!current.granted && current.canAskAgain) await notifications.requestPermissionsAsync();
       })().catch(error => { permission.current = null; throw error; });
@@ -82,6 +86,7 @@ function useAndroidPush(accountId, stateRef, update) {
         }).catch(() => {});
       });
       foregroundSubscription = AppState.addEventListener('change', next => { if (next === 'active') void sync(); });
+      receivedSubscription = notifications.addNotificationReceivedListener(() => notifyPushReceived());
       void sync();
     };
     start().catch(() => { if (active && __DEV__) console.warn('[SmartRent] Android notification setup failed'); });
@@ -89,6 +94,7 @@ function useAndroidPush(accountId, stateRef, update) {
       active = false;
       notificationSubscription?.remove();
       foregroundSubscription?.remove();
+      receivedSubscription?.remove();
     };
   }, [accountId, stateRef, update]);
 
@@ -104,12 +110,29 @@ export function AppProvider({ children }) {
   const [state, setState] = useState(null);
   const stateRef = useRef(null);
   const [error, setError] = useState('');
+  const [school, setSchool] = useState(null);
+  const schoolRef = useRef(null);
+  const applySchool = useCallback(next => {
+    schoolRef.current = next;
+    policy.setSchoolDomains(next?.emailDomains);
+    setSchool(next);
+  }, []);
+  // 학교를 고르면 기기에 저장하고 그 학교의 서버·이메일 규칙으로 바꾼다. 준비 중인 학교는 false
+  const selectSchool = useCallback(async id => {
+    const next = findSchool(id);
+    if (!next) return false;
+    await AsyncStorage.setItem(SCHOOL_KEY, next.id).catch(() => setError('기기 저장에 실패했습니다.'));
+    applySchool(next);
+    return true;
+  }, [applySchool]);
   const update = useCallback(fn => {
     const next = fn(stateRef.current);
     stateRef.current = next;
     setState(next);
   }, []);
   const logout = useAndroidPush(state?.accessToken ? state.user?.id : null, stateRef, update);
+  // 로그아웃하면 이 기기에 저장한 도우미 대화도 지운다(같은 폰을 다른 학생이 쓰는 경우)
+  const logoutAndForget = useCallback(async () => { const uid = stateRef.current?.user?.id; if (uid) await AsyncStorage.removeItem(`assistant:${uid}`).catch(() => {}); return logout(); }, [logout]);
   useEffect(() => {
     let alive = true;
     configureSession({
@@ -118,11 +141,23 @@ export function AppProvider({ children }) {
         users: [...previous.users.filter(user => user.id !== session.user.id), screenUser(session.user)] })),
       clear: () => update(previous => ({ ...previous, ...signedOut })),
     });
-    AsyncStorage.getItem(STORE_KEY).then(raw => {
-      if (alive) update(() => raw ? restore(JSON.parse(raw)) : fresh());
+    configureServerUrl(() => schoolRef.current?.serverUrl);
+    // 학교를 먼저 읽고 나서 화면을 연다(첫 화면이 학교 선택인지 로그인인지가 여기서 정해진다)
+    Promise.all([AsyncStorage.getItem(STORE_KEY), AsyncStorage.getItem(SCHOOL_KEY).catch(() => null)]).then(([raw, schoolId]) => {
+      if (!alive) return;
+      let restored;
+      try { restored = raw ? restore(JSON.parse(raw)) : fresh(); } catch { restored = fresh(); }
+      let saved = findSchool(schoolId);
+      // 학교 선택이 생기기 전에 로그인해 둔 기기는 쓰던 학교로 이어 간다
+      if (!saved && restored.accessToken) {
+        saved = defaultSchool();
+        if (saved) AsyncStorage.setItem(SCHOOL_KEY, saved.id).catch(() => {});
+      }
+      applySchool(saved);
+      update(() => restored);
     }).catch(() => { if (alive) update(fresh); });
-    return () => { alive = false; configureSession(null); };
-  }, [update]);
+    return () => { alive = false; configureSession(null); configureServerUrl(null); };
+  }, [update, applySchool]);
   useEffect(() => {
     if (state) AsyncStorage.setItem(STORE_KEY, JSON.stringify(state)).catch(() => setError('기기 저장에 실패했습니다.'));
   }, [state]);
@@ -135,8 +170,8 @@ export function AppProvider({ children }) {
   }, [update]);
   const clearError = useCallback(() => setError(''), []);
   const reset = useCallback(() => { client.invalidate(); update(fresh); setError(''); }, [update]);
-  const value = useMemo(() => ({ state, error, clearError, run, reset, policy,
+  const value = useMemo(() => ({ state, error, clearError, run, reset, policy, school, selectSchool,
     currentUser: state?.accessToken && state?.user ? screenUser(state.user) : null,
-    login: client.login, logout }), [state, error, clearError, run, reset, logout]);
+    login: client.login, logout: logoutAndForget }), [state, error, clearError, run, reset, logoutAndForget, school, selectSchool]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

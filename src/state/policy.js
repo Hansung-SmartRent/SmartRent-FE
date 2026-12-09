@@ -2,7 +2,10 @@
 const MS_MIN = 60000;
 const ACTIVE = ['RESERVED', 'WAITING', 'RENTING'];
 const HELD = ['RENTING'];
-const SCHOOL_DOMAINS = ['hansung.ac.kr', 'hansung.kr', 'hansung.edu'];
+// 고른 학교의 이메일 주소(src/data/schools.js). AppProvider가 학교를 읽거나 바꿀 때 넣어 준다
+let schoolDomains = [];
+const setSchoolDomains = domains => { schoolDomains = (domains || []).map(domain => String(domain).toLowerCase()); };
+const getSchoolDomains = () => [...schoolDomains];
 const clone = value => JSON.parse(JSON.stringify(value));
 const stamp = value => typeof value === 'number' ? value : new Date(value).getTime();
 const iso = value => new Date(value).toISOString();
@@ -25,7 +28,7 @@ const findModel = (state, id) => state.models.find(x => x.id === id) || fail('�
 const findBooking = (state, id) => state.bookings.find(x => x.id === id) || fail('대여 기록을 찾을 수 없습니다.');
 const findUser = (state, id) => state.users.find(x => x.id === id) || fail('계정을 찾을 수 없습니다.');
 const id = prefix => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-function validSchoolEmail(email){const normalized=String(email||'').trim().toLowerCase();const parts=normalized.split('@');return parts.length===2&&!!parts[0]&&SCHOOL_DOMAINS.includes(parts[1]);}
+function validSchoolEmail(email){const normalized=String(email||'').trim().toLowerCase();const parts=normalized.split('@');return parts.length===2&&!!parts[0]&&schoolDomains.includes(parts[1]);}
 function validDemoOtp(issued,email,code,now=Date.now()){ return !demoOtpError(issued,email,code,now); }
 // 인증 코드가 맞지 않으면 이유를 돌려준다. 번호가 맞아도 5분이 지났으면 만료로 구분한다.
 function demoOtpError(issued,email,code,now=Date.now()){
@@ -372,4 +375,4 @@ function reduceCapacity(state, modelId, actorId) {
   for (const b of future) if (availableCount(next, model, b.start, b.end, [b.id]) < 1) { b.status = 'CANCELLED'; b.cancelReason = '기기 수량 변경'; notify(next, b.userId, '기기 수량 변경으로 예약 취소', '운영 가능 기기 수량이 감소했습니다.', 'CANCEL', b.id); }
   audit(next, 'CAPACITY', model.name, actorId); return next;
 }
-module.exports = { reservableSlots, whenText, noShowText, closedDay, openFor, closeFor, longTermEnd, demoOtpError, applySuspension, SCHOOL_DOMAINS, ACTIVE, HELD, validSchoolEmail, validDemoOtp, withdraw, restoreRetainedWarnings, archiveModel, dateKey, clone, stamp, iso, day, addDays, closeAt, nextFriday, followingFriday, addCalendarMonths, overlaps, hoursFor, slotsFor, availableCount, groupSlots, activeWarnings, suspended, reserve, cancelBooking, pickup, walkIn, walkInEndOptions, discoverDamage, reportBroken, returnUnit, extend, reconcile, invalidateBookings, reduceCapacity, correctNoShow, correctReturn, revokeWarning, notify, notifyAdmins, audit, findModel, findBooking, findUser, id };
+module.exports = { reservableSlots, whenText, noShowText, closedDay, openFor, closeFor, longTermEnd, demoOtpError, applySuspension, setSchoolDomains, getSchoolDomains, ACTIVE, HELD, validSchoolEmail, validDemoOtp, withdraw, restoreRetainedWarnings, archiveModel, dateKey, clone, stamp, iso, day, addDays, closeAt, nextFriday, followingFriday, addCalendarMonths, overlaps, hoursFor, slotsFor, availableCount, groupSlots, activeWarnings, suspended, reserve, cancelBooking, pickup, walkIn, walkInEndOptions, discoverDamage, reportBroken, returnUnit, extend, reconcile, invalidateBookings, reduceCapacity, correctNoShow, correctReturn, revokeWarning, notify, notifyAdmins, audit, findModel, findBooking, findUser, id };

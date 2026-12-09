@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Animated, Easing, Image, Keyboard, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Card, EquipmentImage, ErrorBanner, Text } from '../design/components';
+import { Card, EquipmentImage, ErrorBanner, Text, confirm } from '../design/components';
 import { colors as c } from '../design/tokens';
 import { FONT } from '../design/fonts';
 import { useApp } from '../state/AppProvider';
@@ -40,6 +41,19 @@ export default function AssistantScreen({ navigation }) {
   const { state, currentUser } = useApp();
   const token = getToken(state, currentUser);
   const [messages, setMessages] = useState([]);
+  // 대화는 계정별로 기기에 저장해 화면을 나갔다 오거나 앱을 다시 켜도 이어진다(로그아웃하면 지움)
+  const storeKey = currentUser?.id ? `assistant:${currentUser.id}` : null;
+  const [hydrated, setHydrated] = useState(!storeKey);
+  useEffect(() => {
+    if (!storeKey) return undefined;
+    let alive = true;
+    AsyncStorage.getItem(storeKey).then(raw => { if (!alive) return; try { const saved = JSON.parse(raw || '[]'); if (Array.isArray(saved) && saved.length) setMessages(saved); } catch (e) { /* 깨진 기록은 버림 */ } setHydrated(true); }).catch(() => alive && setHydrated(true));
+    return () => { alive = false; };
+  }, [storeKey]);
+  useEffect(() => { if (hydrated && storeKey) AsyncStorage.setItem(storeKey, JSON.stringify(messages.slice(-60))).catch(() => {}); }, [messages, hydrated, storeKey]);
+  useLayoutEffect(() => {
+    navigation.setOptions({ headerRight: messages.length ? () => <Pressable accessibilityRole="button" accessibilityLabel="새 대화" hitSlop={10} onPress={() => confirm('새 대화', '지금까지의 대화를 지우고 새로 시작할까요?', () => setMessages([]))} style={({ pressed }) => [s.newChat, pressed && { opacity: 0.6 }]}><Text style={s.newChatText}>새 대화</Text></Pressable> : undefined });
+  }, [navigation, messages.length]);
   const [input, setInput] = useState('');
   const [typing, setTyping] = useState(false);
   const scroller = useRef(null); const field = useRef(null);
@@ -96,14 +110,16 @@ export default function AssistantScreen({ navigation }) {
       setMessages(prev => [...prev, { role: 'me', text: question, models: [] }]);
       setInput(''); setTyping(true);
       try {
-        const data = await rentalApi.recommend(token, question);
+        // 최근 10개 대화(실패 안내는 빼고)를 같이 보내 앞 대화를 기억하게 한다
+        const history = messages.filter(m => !m.error).slice(-10).map(m => ({ role: m.role === 'me' ? 'user' : 'assistant', text: (m.role === 'bot' && m.models?.length ? `${m.text} (추천: ${m.models.map(x => x.name).join(', ')})` : m.text || '').slice(0, 1000) })).filter(t => t.text.trim());
+        const data = await rentalApi.recommend(token, question, history);
         // 추천 응답에는 사진·분류가 없어서 모델 상세로 채운다. 상세를 못 받아도 추천은 그대로 보여 준다
         const items = data?.items || [];
         const details = await Promise.all(items.map(item => rentalApi.getModel(token, item.modelId).catch(() => null)));
         const models = items.map((item, i) => ({ id: item.modelId, name: item.name, purpose: item.reason, category: details[i]?.category || '', thumbnailUrl: details[i]?.imageUrls?.[0] || details[i]?.thumbnailUrl || null }));
-        setMessages(prev => [...prev, { role: 'bot', text: models.length ? '추천 기자재를 골랐습니다. 눌러서 자세히 볼 수 있습니다.' : '추천할 기자재를 찾지 못했습니다.', models }]);
+        setMessages(prev => [...prev, { role: 'bot', text: data?.message || (models.length ? '추천 기자재를 골랐습니다. 눌러서 자세히 볼 수 있습니다.' : '추천할 기자재를 찾지 못했습니다.'), models }]);
       } catch (error) {
-        setMessages(prev => [...prev, { role: 'bot', text: error.code === 'AI_UNAVAILABLE' || error.status === 503 ? '잠시 뒤 다시 시도해 주세요' : error.message, models: [] }]);
+        setMessages(prev => [...prev, { role: 'bot', error: true, text: error.code === 'AI_UNAVAILABLE' || error.status === 503 ? '잠시 뒤 다시 시도해 주세요' : error.message, models: [] }]);
       } finally { setTyping(false); setTimeout(() => scroller.current?.scrollToEnd({ animated: true }), 60); }
       return;
     }
@@ -132,7 +148,7 @@ export default function AssistantScreen({ navigation }) {
   return <Animated.View ref={rootRef} collapsable={false} onLayout={e => { rootWidth.current = e.nativeEvent.layout.width; }} style={[s.root, { transform: [{ translateY: shift }] }]}>
     <ErrorBanner />
     <ScrollView ref={scroller} style={s.flex} contentContainerStyle={[s.thread, messages.length === 0 ? s.threadEmpty : s.threadChat]} keyboardShouldPersistTaps="handled">
-      {messages.length === 0
+      {messages.length === 0 && !hydrated ? null : messages.length === 0
         ? <View style={s.intro}>
             <Image ref={heroRef} source={heroImage} style={s.hero} resizeMode="contain" accessible={false} />
             <Text style={s.introTitle}>어떤 작업에 쓸 기자재를 찾으시나요?</Text>
@@ -171,6 +187,8 @@ export default function AssistantScreen({ navigation }) {
 }
 
 const s = StyleSheet.create({
+  newChat: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 4 },
+  newChatText: { fontSize: 15, fontFamily: FONT.bold, color: c.primary },
   root: { flex: 1, backgroundColor: c.bg, overflow: 'hidden' }, flex: { flex: 1 },
   thread: { flexGrow: 1, justifyContent: 'flex-end', paddingHorizontal: 20, paddingTop: 12, paddingBottom: 12, gap: 12 },
   threadEmpty: { justifyContent: 'center' },
