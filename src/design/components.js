@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert, Animated, Easing, Image, KeyboardAvoidingView, LayoutAnimation, Linking, Platform, Pressable, ScrollView, StyleSheet, Switch, Text as RNText, TextInput, View } from 'react-native';
+import { Alert, Animated, Easing, Image, Keyboard, KeyboardAvoidingView, LayoutAnimation, Linking, Platform, Pressable, ScrollView, StyleSheet, Switch, Text as RNText, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { AppModal } from './Portal';
 import { StudentIdCropper } from './StudentIdCropper';
@@ -33,9 +33,24 @@ export function Screen({ children, scroll = true, style }) {
   const inset = useSafeAreaInsets();
   let header = 0; try { header = useHeaderHeight(); } catch (e) { header = 0; }
   const top = header > 0 ? 16 : inset.top + 12;
-  const body = scroll ? <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.screenContent, { paddingTop: top, paddingBottom: Math.max(inset.bottom + 20, 28) }, style]}>{children}</ScrollView> : <View style={[styles.screenContent, { flex: 1, paddingTop: top, paddingBottom: inset.bottom + 12 }, style]}>{children}</View>;
+  // 안드로이드: 키보드가 뜬 뒤 지금 입력 중인 칸이 키보드에 가려 있으면 그만큼 화면을 올려 보이게 한다
+  const scroller = React.useRef(null); const offset = React.useRef(0);
+  React.useEffect(() => {
+    if (Platform.OS !== 'android' || !scroll) return;
+    const sub = Keyboard.addListener('keyboardDidShow', e => {
+      const keyTop = e.endCoordinates?.screenY || 0;
+      setTimeout(() => {
+        const input = TextInput.State.currentlyFocusedInput?.();
+        if (!input || !keyTop || !scroller.current) return;
+        input.measureInWindow((x, y, w, h) => { const hidden = y + h + 24 - keyTop; if (hidden > 0) scroller.current?.scrollTo({ y: offset.current + hidden, animated: true }); });
+      }, 80);
+    });
+    return () => sub.remove();
+  }, [scroll]);
+  const body = scroll ? <ScrollView ref={scroller} onScroll={e => { offset.current = e.nativeEvent.contentOffset.y; }} scrollEventThrottle={32} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.screenContent, { paddingTop: top, paddingBottom: Math.max(inset.bottom + 20, 28) }, style]}>{children}</ScrollView> : <View style={[styles.screenContent, { flex: 1, paddingTop: top, paddingBottom: inset.bottom + 12 }, style]}>{children}</View>;
   // 머리 막대가 없는 탭 화면은 내려도 내용이 시계·배터리 줄 밑으로 비치지 않게 그 자리를 배경색으로 덮는다
-  return <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>{body}{header > 0 ? null : <View pointerEvents="none" style={[styles.statusCover, { height: inset.top }]} />}</KeyboardAvoidingView>;
+  // 안드로이드도 키보드와 겹친 만큼 아래를 비운다(화면 끝까지 그리는 방식이라 시스템이 화면을 줄여 주지 않는다. 줄여 주는 기기에서는 겹침이 0이라 그대로)
+  return <KeyboardAvoidingView style={styles.flex} behavior="padding">{body}{header > 0 ? null : <View pointerEvents="none" style={[styles.statusCover, { height: inset.top }]} />}</KeyboardAvoidingView>;
 }
 export function Title({ children, subtitle, right }) { return <View style={styles.titleRow}><View style={styles.flex}><Text style={styles.title}>{children}</Text>{subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}</View>{right}</View>; }
 export function Lead({ children }) { return <Text style={styles.lead}>{children}</Text>; }
@@ -229,7 +244,7 @@ function SlideSheet({ visible, onClose, children, keyboard }) {
   }, [visible]);
   const Wrap = keyboard ? KeyboardAvoidingView : View;
   return <AppModal visible={mounted} transparent animationType="none" onRequestClose={onClose}>
-    <Wrap style={styles.sheetWrap} {...(keyboard ? { behavior: Platform.OS === 'ios' ? 'padding' : undefined } : {})}>
+    <Wrap style={styles.sheetWrap} {...(keyboard ? { behavior: 'padding' } : {})}>
       <Animated.View style={[styles.sheetBack, { opacity: a }]}><Pressable accessibilityLabel="닫기" style={styles.flex} onPress={onClose} /></Animated.View>
       <Animated.View onLayout={e => setHeight(e.nativeEvent.layout.height)} style={[styles.sheet, { paddingBottom: inset.bottom + 16, transform: [{ translateY: a.interpolate({ inputRange: [0, 1], outputRange: [height, 0] }) }] }]}>{children}</Animated.View>
     </Wrap>

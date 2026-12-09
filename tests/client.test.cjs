@@ -78,14 +78,22 @@ test('logout uses rotated refresh token and optional push token then clears stat
 });
 
 test('logout clears local session even on network failure', async () => {
-  const cause = new Error('Network request failed');
-  const t = await setup(() => { throw cause; });
-  await assert.rejects(t.client.logout(), error => {
-    assert.equal(error.message, '서버에 연결할 수 없습니다. 인터넷 연결을 확인해 주세요.');
-    assert.equal(error.network, true);
-    assert.equal(error.cause, cause);
-    return true;
-  });
+  const t = await setup(() => { throw new Error('offline'); });
+  await t.client.logout();
+  assert.equal(t.state(), null);
+});
+
+test('logout does not wait forever when the server never answers', async () => {
+  const t = await setup(() => new Promise(() => {}));
+  const started = Date.now();
+  await t.client.logout();
+  assert.equal(t.state(), null);
+  assert.ok(Date.now() - started < 5000);
+});
+
+test('a screen still marked signed in without a token is sent back to login', async () => {
+  const t = await setup(() => ok({}), { user: { id: 1 } });
+  await assert.rejects(t.client.request('/private'), /다시 로그인/);
   assert.equal(t.state(), null);
 });
 
