@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 import { File } from 'expo-file-system';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import { client, request } from './client';
 
@@ -66,9 +66,15 @@ export function screenProfile(user) {
   return { ...user, approval: user.approval?.toLowerCase(), role: user.role?.toLowerCase(), avatarUri: user.profileImageUrl };
 }
 
+// 앱을 보고 있을 때 푸시 알림이 오면 보고 있는 화면의 데이터를 다시 받는다(예: 수령 처리되면 홈이 바로 '대여 중'으로)
+const pushListeners = new Set();
+export function notifyPushReceived() { pushListeners.forEach(fn => fn()); }
+
 export function useAccountQuery(load, accountId) {
   const [result, setResult] = useState(null);
   const [revision, setRevision] = useState(0);
+  const [pushRevision, setPushRevision] = useState(0);
+  useEffect(() => { const fn = () => setPushRevision(v => v + 1); pushListeners.add(fn); return () => { pushListeners.delete(fn); }; }, []);
   useFocusEffect(useCallback(() => {
     if (accountId == null) return;
     let active = true;
@@ -78,7 +84,7 @@ export function useAccountQuery(load, accountId) {
       if (active) setResult({ accountId, load, error: apiError(error) });
     });
     return () => { active = false; };
-  }, [accountId, load, revision]));
+  }, [accountId, load, revision, pushRevision]));
   const current = result?.accountId === accountId && result?.load === load ? result : null;
   return { data: current?.data, error: current?.error, reload: () => { setResult(null); setRevision(value => value + 1); } };
 }

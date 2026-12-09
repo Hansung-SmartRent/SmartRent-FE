@@ -11,6 +11,7 @@ import { Text } from '../design/components';
 import { FONT } from '../design/fonts';
 import { colors as c } from '../design/tokens';
 import { useApp } from '../state/AppProvider';
+import { notificationDestination } from '../state/notificationDestination';
 import HomeScreen from '../screens/HomeScreen';
 import ListScreen from '../screens/ListScreen';
 import DetailScreen from '../screens/DetailScreen';
@@ -19,6 +20,7 @@ import MyPageScreen from '../screens/MyPageScreen';
 import ScanScreen, { PhotoResultScreen } from '../screens/ScanScreen';
 import AssistantScreen from '../screens/AssistantScreen';
 import { LoginScreen, SignupScreen, PasswordScreen, ResubmitScreen, StaffWaitScreen } from '../screens/AuthScreens';
+import { SchoolSelectScreen } from '../screens/SchoolScreen';
 import { RentalsScreen, RentalDetailScreen } from '../screens/RentalScreens';
 import { InquiryScreen, PurchaseScreen, NotificationsScreen, NotificationSettingsScreen, WarningsScreen, ProfileScreen, EmailChangeScreen } from '../screens/SupportScreens';
 import {AdminDashboard,AdminRentalsScreen,AdminHandoffScreen,AdminWalkIn,AdminCorrectionScreen,AdminStudentsScreen,AdminStudentDetail,AdminEquipmentScreen,AdminModelEdit,AdminNoticesScreen,AdminNoticeEdit,AdminStatsScreen,AdminRequestsScreen,AdminOperationsScreen,AdminModelHours,AdminAuditScreen,AdminReturnLookup,AdminReturnCorrection,AdminStaffScreen} from '../screens/AdminScreens';
@@ -90,7 +92,7 @@ function MainTabs() {
 }
 
 export default function AppNavigator() {
-  const { state, currentUser } = useApp();
+  const { state, currentUser, school } = useApp();
   const recoverPendingPhoto = useCallback(() => {
     if (Platform.OS !== 'android' || !currentUser) return;
     ImagePicker.getPendingResultAsync().then(result => {
@@ -98,6 +100,30 @@ export default function AppNavigator() {
       if (image?.uri && navRef.isReady()) navRef.navigate('PhotoResult', { uri: image.uri, mimeType: image.mimeType, fileName: image.fileName, file: image.file });
     }).catch(() => {});
   }, [currentUser]);
+  // 휴대폰 위에 뜬 알림을 누르면 앱 안 알림함과 같은 화면으로 바로 간다(안드로이드 푸시)
+  const role0 = currentUser?.role;
+  React.useEffect(() => {
+    if (Platform.OS !== 'android' || !role0) return undefined;
+    let sub; let active = true; const seen = new Set();
+    const go = response => {
+      const id = response?.notification?.request?.identifier;
+      if (!id || seen.has(id)) return; seen.add(id);
+      const data = response.notification.request.content?.data || {};
+      const destination = notificationDestination(role0, { relatedType: data.relatedType, relatedId: Number(data.relatedId) });
+      const open = (tries = 0) => {
+        if (!active) return;
+        if (navRef.isReady()) { if (destination) navRef.navigate(destination.screen, destination.params); else navRef.navigate('Notifications'); }
+        else if (tries < 20) setTimeout(() => open(tries + 1), 150);
+      };
+      open();
+    };
+    import('expo-notifications').then(notifications => {
+      if (!active) return;
+      sub = notifications.addNotificationResponseReceivedListener(go);
+      notifications.getLastNotificationResponseAsync().then(r => { if (r) { go(r); notifications.clearLastNotificationResponseAsync?.(); } }).catch(() => {});
+    }).catch(() => {});
+    return () => { active = false; sub?.remove(); };
+  }, [role0]);
   if (!state) return <View style={s.loading}><Text style={s.loadingText}>SmartRent</Text></View>;
   const role = currentUser?.role;
   const visible = Object.entries(stackScreens).filter(([name]) => role === 'admin' ? !studentOnly.includes(name) : !adminOnly.includes(name));
@@ -110,10 +136,14 @@ export default function AppNavigator() {
             <Stack.Screen name="Main" component={MainTabs} options={{ headerShown: false }} />
             {visible.map(([name, component]) => <Stack.Screen key={name} name={name} component={component} options={{ title: stackTitles[name] }} />)}
           </>
+        : !school
+        // 고른 학교가 기기에 없으면 로그인보다 먼저 학교를 고른다. 고르면 이 화면이 빠지고 로그인 화면이 첫 화면이 된다
+        ? <Stack.Screen name="SchoolSelect" component={SchoolSelectScreen} options={{ headerShown: false }} />
         : <>
             <Stack.Screen name="Login" component={LoginScreen} options={{ title: '로그인' }} />
             <Stack.Screen name="Signup" component={SignupScreen} options={{ title: '회원가입' }} />
             <Stack.Screen name="Password" component={PasswordScreen} options={{ title: '비밀번호 찾기' }} />
+            <Stack.Screen name="SchoolChange" component={SchoolSelectScreen} options={{ title: '학교 바꾸기' }} />
           </>}
     </Stack.Navigator>
   </NavigationContainer>;

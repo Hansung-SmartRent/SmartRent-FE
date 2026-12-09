@@ -1,11 +1,12 @@
 export const BASE_URL = 'https://hansung-smartrent.duckdns.org';
 
-export function createApiClient({ getSession, saveSession, clearSession, fetchImpl = (...args) => fetch(...args), now = Date.now }) {
+export function createApiClient({ getSession, saveSession, clearSession, fetchImpl = (...args) => fetch(...args), now = Date.now, getBaseUrl = () => BASE_URL }) {
   let refreshing = null;
   let generation = 0;
 
   async function send(path, { method = 'GET', body, params } = {}, token) {
-    const url = new URL(`${BASE_URL}${path}`);
+    // 고른 학교의 서버로 보낸다. 학교를 고르기 전이면 기본 주소
+    const url = new URL(`${getBaseUrl() || BASE_URL}${path}`);
     Object.entries(params || {}).forEach(([key, value]) => {
       if (value !== undefined && value !== null && value !== '') url.searchParams.append(key, String(value));
     });
@@ -138,7 +139,12 @@ export function createApiClient({ getSession, saveSession, clearSession, fetchIm
 
 let sessionStore;
 export function configureSession(store) { sessionStore = store; }
+// 고른 학교의 서버 주소(src/data/schools.js). AppProvider가 학교를 읽어 알려 준다
+let serverUrlSource;
+export function configureServerUrl(source) { serverUrlSource = source; }
+export const serverUrl = () => serverUrlSource?.() || BASE_URL;
 export const client = createApiClient({
+  getBaseUrl: serverUrl,
   getSession: () => sessionStore?.get(),
   saveSession: session => sessionStore?.save(session),
   clearSession: () => sessionStore?.clear(),

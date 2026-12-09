@@ -30,7 +30,7 @@ const ERROR_TEXT = {
 export const rentalApi = {
   getModels: (token, params) => request('/models', { token, params }),
   getUnitByCode: (token, code) => request(`/units/by-code/${encodeURIComponent(code)}`, { token }),
-  recommend: (token, purpose) => request('/recommendations', { method: 'POST', token, body: { purpose } }),
+  recommend: (token, purpose, history = []) => request('/recommendations', { method: 'POST', token, body: history.length ? { purpose, history } : { purpose } }),
   recognizePhoto: async (token, image) => {
     const form = new FormData();
     if (Platform.OS === 'web') {
