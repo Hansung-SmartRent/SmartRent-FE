@@ -3,7 +3,7 @@ import policy from '../state/policy';
 import { PUBLIC_HOLIDAYS } from './holidays';
 
 // seed 내용을 고치면 이 숫자를 1 올린다. 앱이 다음 실행 때 새 데이터로 바꾼다(로그인 상태는 유지).
-export const SEED_VERSION = 18;
+export const SEED_VERSION = 19;
 
 export function createSeed(now = new Date()) {
   // 예시 대여 시각은 정시(시간 칸)에 맞춘다

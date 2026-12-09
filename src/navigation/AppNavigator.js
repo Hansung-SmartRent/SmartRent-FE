@@ -9,6 +9,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '../design/components';
 import { FONT } from '../design/fonts';
+import { LAUNCH_BG } from '../design/LaunchOverlay';
 import { colors as c } from '../design/tokens';
 import { useApp } from '../state/AppProvider';
 import { notificationDestination } from '../state/notificationDestination';
@@ -35,7 +36,7 @@ const adminTabs = [['AdminHome','홈','grid-outline',AdminDashboard],['AdminRent
 
 // 탭 위에 쌓이는 화면 (오른쪽에서 밀려 들어옴)
 const stackScreens = { AdminStaff:AdminStaffScreen, PhotoResult:PhotoResultScreen, Detail:DetailScreen, Reserve:ReserveScreen, Assistant:AssistantScreen, RentalDetail:RentalDetailScreen, Resubmit:ResubmitScreen, Password:PasswordScreen, Inquiry:InquiryScreen, Purchase:PurchaseScreen, Notifications:NotificationsScreen, NotificationSettings:NotificationSettingsScreen, Warnings:WarningsScreen, Profile:ProfileScreen, EmailChange:EmailChangeScreen, AdminHandoff:AdminHandoffScreen, AdminWalkIn:AdminWalkIn, AdminCorrection:AdminCorrectionScreen, AdminStudentDetail:AdminStudentDetail, AdminModelEdit:AdminModelEdit, AdminNotices:AdminNoticesScreen, AdminNoticeEdit:AdminNoticeEdit, AdminStats:AdminStatsScreen, AdminRequests:AdminRequestsScreen, AdminOperations:AdminOperationsScreen, AdminModelHours:AdminModelHours, AdminAudit:AdminAuditScreen, AdminReturnLookup:AdminReturnLookup, AdminReturnCorrection:AdminReturnCorrection };
-const stackTitles = { AdminStaff:'관리자 관리', PhotoResult:'분석 결과', Detail:'기자재 상세', Reserve:'대여 신청', Assistant:'기자재 찾기 도우미', RentalDetail:'대여 상세', Resubmit:'학생증 재제출', Password:'비밀번호 변경', Inquiry:'문의하기', Purchase:'구매 요청', Notifications:'알림함', NotificationSettings:'알림 설정', Warnings:'경고 내역', Profile:'내 정보', EmailChange:'학교 이메일 변경', AdminHandoff:'수령 처리', AdminWalkIn:'현장 대여 처리', AdminCorrection:'미수령 정정', AdminStudentDetail:'학생 상세', AdminModelEdit:'모델 관리', AdminNotices:'알림 관리', AdminNoticeEdit:'새 알림', AdminStats:'이용 통계', AdminRequests:'문의 · 구매 요청', AdminOperations:'운영일·시간 변경', AdminModelHours:'운영 시간 변경', AdminAudit:'관리 기록', AdminReturnLookup:'기기 고유 번호로 반납', AdminReturnCorrection:'반납 시간 정정' };
+const stackTitles = { AdminStaff:'관리자 관리', PhotoResult:'분석 결과', Detail:'기자재 상세', Reserve:'대여 신청', Assistant:'기자재 찾기 도우미', RentalDetail:'대여 상세', Resubmit:'학생증 재제출', Password:'비밀번호 변경', Inquiry:'문의하기', Purchase:'구매 요청', Notifications:'알림함', NotificationSettings:'알림 설정', Warnings:'경고 내역', Profile:'내 정보', EmailChange:'학교 이메일 변경', AdminHandoff:'수령 처리', AdminWalkIn:'현장 대여 처리', AdminCorrection:'미수령 정정', AdminStudentDetail:'학생 상세', AdminModelEdit:'모델 관리', AdminNotices:'알림 관리', AdminNoticeEdit:'새 알림', AdminStats:'이용 통계', AdminRequests:'문의·구매 요청', AdminOperations:'운영일·시간 변경', AdminModelHours:'운영 시간 변경', AdminAudit:'관리 기록', AdminReturnLookup:'기기 고유 번호로 반납', AdminReturnCorrection:'반납 시간 정정' };
 const adminOnly = ['AdminStaff','AdminHandoff','AdminWalkIn','AdminModelHours','AdminCorrection','AdminStudentDetail','AdminModelEdit','AdminNotices','AdminNoticeEdit','AdminStats','AdminRequests','AdminOperations','AdminAudit','AdminReturnLookup','AdminReturnCorrection'];
 const studentOnly = ['Reserve','Assistant','Resubmit'];
 
@@ -124,7 +125,8 @@ export default function AppNavigator() {
     }).catch(() => {});
     return () => { active = false; sub?.remove(); };
   }, [role0]);
-  if (!state) return <View style={s.loading}><Text style={s.loadingText}>SmartRent</Text></View>;
+  // 로그인 정보 복원 중에는 시작 화면(LaunchOverlay)이 위를 덮고 있다. 아래는 같은 파란 바탕만 둔다
+  if (!state) return <View style={s.loading} />;
   const role = currentUser?.role;
   const visible = Object.entries(stackScreens).filter(([name]) => role === 'admin' ? !studentOnly.includes(name) : !adminOnly.includes(name));
   return <NavigationContainer key={`${currentUser?.id || 'guest'}-${role || 'guest'}`} ref={navRef} onReady={recoverPendingPhoto}>
@@ -154,6 +156,5 @@ const s = StyleSheet.create({
   tab: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center' }, tabFace: { alignItems: 'center', justifyContent: 'center' }, tabFaceOn: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
   tabLabel: { fontSize: 12, color: c.muted, marginTop: 4, fontWeight: '600' },
   active: { color: c.primary },
-  loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: c.bg },
-  loadingText: { color: c.primary, fontSize: 22, fontWeight: '800' },
+  loading: { flex: 1, backgroundColor: LAUNCH_BG },
 });

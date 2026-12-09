@@ -3,7 +3,8 @@ import { Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-nat
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaFrameContext, SafeAreaInsetsContext, SafeAreaProvider } from 'react-native-safe-area-context';
-import { AppProvider } from './src/state/AppProvider';
+import { AppProvider, useApp } from './src/state/AppProvider';
+import LaunchOverlay from './src/design/LaunchOverlay';
 import AppNavigator from './src/navigation/AppNavigator';
 import { AlertHost } from './src/design/AppAlert';
 import { useFonts } from 'expo-font';
@@ -59,7 +60,10 @@ function PhoneFrame({ children }) {
   </View>;
 }
 
-export default function App(){const[loaded,error]=useFonts(fontAssets);usePreloadImagesOnWeb();useEffect(()=>{if(loaded||error)SplashScreen.hideAsync().catch(()=>{})},[loaded,error]);if(!loaded&&!error)return null;return <PhoneFrame><AppProvider><StatusBar style="dark"/><AppNavigator/></AppProvider></PhoneFrame>}
+// 네이티브 시작 화면은 LaunchOverlay가 같은 모양을 그린 뒤에 닫는다(바꿔치기가 보이지 않게)
+function Launch(){const{state}=useApp();return <LaunchOverlay ready={!!state}/>}
+
+export default function App(){const[loaded,error]=useFonts(fontAssets);usePreloadImagesOnWeb();if(!loaded&&!error)return null;return <PhoneFrame><AppProvider><StatusBar style="dark"/><AppNavigator/><Launch/></AppProvider></PhoneFrame>}
 
 const s = StyleSheet.create({
   page: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#E5E7EB' },

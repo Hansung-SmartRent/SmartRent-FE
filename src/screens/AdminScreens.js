@@ -175,7 +175,7 @@ export function AdminDashboard({ navigation }) {
           <List>
             {[
               ['알림 관리', 'AdminNotices'],
-              ['문의 답변', 'AdminRequests', unanswered.length ? `답변 대기 ${unanswered.length}건` : null],
+              ['문의·구매 요청', 'AdminRequests', unanswered.length ? `답변 대기 ${unanswered.length}건` : null],
               ['운영일·시간 변경', 'AdminOperations'],
               ['관리 기록', 'AdminAudit'],
               ['이용 통계', 'AdminStats'],
@@ -258,7 +258,7 @@ export function AdminDashboard({ navigation }) {
         <List>
           {[
             ['알림 관리', 'AdminNotices'],
-            ['문의 답변', 'AdminRequests', unansweredCount ? `답변 대기 ${unansweredCount}건` : null],
+            ['문의·구매 요청', 'AdminRequests', unansweredCount ? `답변 대기 ${unansweredCount}건` : null],
             ['운영일·시간 변경', 'AdminOperations'],
             ['관리 기록', 'AdminAudit'],
             ['이용 통계', 'AdminStats'],
@@ -448,6 +448,12 @@ export function AdminWalkIn({ navigation }) {
   const ends = token
     ? serverEndRaw.map((o) => (typeof o === 'string' ? { end: o } : { end: o.endAt || o.end || o.value, label: o.label }))
     : (model ? policy.walkInEndOptions(state, model) : []);
+  // 반납 기한 기본값: 받은 칸은 이미 최대 대여 시간·운영 종료·다음 예약 안쪽이라, 가장 긴 마지막 칸을 미리 골라 둔다(관리자가 바꿀 수 있음)
+  const endKey = ends.map((o) => o.end).join('|');
+  useEffect(() => {
+    if (!ends.length) return;
+    if (!end || !ends.some((o) => o.end === end)) setEnd(ends[ends.length - 1].end);
+  }, [endKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const reservations = token
     ? studentReservations
@@ -551,7 +557,7 @@ export function AdminWalkIn({ navigation }) {
 
   return (
     <Screen>
-      <Lead>예약 없이 온 학생에게 바로 빌려줍니다. 예약자가 잡아둔 시간은 비워둔 채로 반납 기한이 계산됩니다.</Lead>
+      <Lead>예약 없이 온 학생에게 바로 빌려줍니다. 반납 기한은 이 기자재로 빌릴 수 있는 가장 긴 시간으로 미리 골라 두며, 바꿀 수 있습니다.</Lead>
       {token && error ? <Banner tone="danger" text={error} /> : null}
       <ScanSheet visible={scanning} onClose={() => setScanning(false)} onScanned={fromCode} title="대여 기기 스캔" />
       <Section title="1. 학생">
@@ -632,7 +638,7 @@ export function AdminWalkIn({ navigation }) {
         ) : ends.length ? (
           <SelectField label="반납 기한" value={end} onChange={setEnd} placeholder="고르세요" options={ends.map((o) => ({ value: o.end, label: o.label || label(o.end) }))} />
         ) : (
-          <Banner tone="warn" text="지금은 이 모델을 빌려줄 수 없습니다. 운영 시간 밖이거나 쉬는 날(주말·공휴일)이거나, 곧 예약이 있습니다." />
+          <Banner tone="warn" text={blockReason ? `지금은 빌려줄 수 없습니다. ${blockReason}` : '지금은 이 모델을 빌려줄 수 없습니다. 운영 시간 밖이거나 쉬는 날(주말·공휴일)이거나, 곧 예약이 있습니다.'} />
         )}
         {model && isLongTerm(model.rentalType) ? <CheckRow label="지도교수 메일 현장 확인" checked={mail} onPress={() => setMail(!mail)} /> : null}
       </Section>
@@ -974,7 +980,7 @@ export function AdminStudentsScreen({ navigation, route }) {
 
   return (
     <Screen>
-      <Title subtitle={`${labels[approval] || approval} ${count}명`}>학생 관리</Title>
+      <Title subtitle={token && loading && !list.length ? '불러오는 중' : `${labels[approval] || approval} ${count}명`}>학생 관리</Title>
       <Field label="이름, 학번, 이메일 검색" value={q} onChangeText={setQ} />
       <View style={s.chips}>
         {Object.entries(labels).map(([k, v]) => <Chip key={k} label={v} selected={approval === k} onPress={() => setApproval(k)} />)}
@@ -1680,7 +1686,7 @@ export function AdminNoticesScreen({ navigation }) {
     allPages((page) => adminApi.getNotices(token, { page, size: 100 })).then((items) => {
       if (active) setServerNotices(items);
     }).catch((e) => {
-      if (active) setError(e.message || '공지 목록을 불러오지 못했습니다.');
+      if (active) setError(e.message || '알림 목록을 불러오지 못했습니다.');
     }).finally(() => {
       if (active) setLoading(false);
     });
@@ -1699,7 +1705,7 @@ export function AdminNoticesScreen({ navigation }) {
         </>
       ) : null}
       {token && loading && !notices.length ? (
-        <Lead>공지 목록을 불러오는 중입니다.</Lead>
+        <Lead>알림 목록을 불러오는 중입니다.</Lead>
       ) : (
         <View style={s.rowList}>
           {notices.length ? notices.map((n) => (
@@ -1707,7 +1713,7 @@ export function AdminNoticesScreen({ navigation }) {
               <Text style={s.heading}>{n.title}</Text>
               <Text style={s.meta}>{formatDate(n.updatedAt || n.createdAt)}</Text>
             </Card>
-          )) : <Empty title="등록된 공지가 없습니다" />}
+          )) : <Empty title="작성한 알림이 없습니다" />}
         </View>
       )}
     </Screen>
@@ -1790,7 +1796,7 @@ export function AdminNoticeEdit({ route, navigation }) {
     }
   });
 
-  if (token && loading && !n) return <Screen><Lead>공지 내용을 불러오는 중입니다.</Lead></Screen>;
+  if (token && loading && !n) return <Screen><Lead>알림 내용을 불러오는 중입니다.</Lead></Screen>;
 
   return (
     <Screen>
@@ -1837,7 +1843,7 @@ export function AdminStatsScreen() {
     const max = Math.max(1, ...statuses.map(statusCount));
     return (
       <Screen>
-        <Lead>{fromStr} ~ {toStr} 기준 운영 서버 통계입니다.</Lead>
+        <Lead>{fromStr} ~ {toStr} 기간의 이용 통계입니다.</Lead>
         {error ? (
           <>
             <Banner tone="danger" text={error} />
@@ -1873,7 +1879,7 @@ export function AdminStatsScreen() {
                   ['답변 대기 구매 요청', stats.unansweredPurchaseRequests ?? '-'],
                   ['유효 경고', stats.activeWarnings ?? '-'],
                 ].map(([k, n]) => (
-                  <View key={k} style={s.statRow}><Text style={s.statLabel}>{k}</Text><Text style={s.statNumber}>{n}</Text></View>
+                  <View key={k} style={s.statRow}><Text style={s.summaryLabel} numberOfLines={1}>{k}</Text><Text style={s.statNumber}>{n}</Text></View>
                 ))}
               </Card>
             </Section>
@@ -1911,7 +1917,7 @@ export function AdminStatsScreen() {
             ['답변 대기 구매 요청', state.purchases.filter((x) => !x.response).length],
             ['유효 경고', state.users.reduce((n, u) => n + policy.activeWarnings(state, u.id).length, 0)],
           ].map(([k, n]) => (
-            <View key={k} style={s.statRow}><Text style={s.statLabel}>{k}</Text><Text style={s.statNumber}>{n}</Text></View>
+            <View key={k} style={s.statRow}><Text style={s.summaryLabel} numberOfLines={1}>{k}</Text><Text style={s.statNumber}>{n}</Text></View>
           ))}
         </Card>
       </Section>
@@ -2089,9 +2095,10 @@ export function AdminOperationsScreen({ navigation }) {
     const why = reason.trim() || (picked && openedPublic(picked)?.name) || '운영 휴무';
     if (token) {
       const go = async () => {
+        // 확인을 누르면 시트부터 닫고 저장은 뒤에서 한다(저장 1~2초 동안 시트가 남아 있던 문제)
+        setPicked(null);
         try {
           await adminApi.addHoliday(token, { date: k, name: why });
-          setPicked(null);
           setReload((n) => n + 1);
         } catch (e) {
           Alert.alert('저장 실패', e.message);
@@ -2117,9 +2124,9 @@ export function AdminOperationsScreen({ navigation }) {
     const h = holidayOf(picked);
     try {
       if (token) {
+        setPicked(null);
         if (isPublicHoliday(h)) await adminApi.openHoliday(token, k, {});
         else await adminApi.deleteHoliday(token, k);
-        setPicked(null);
         setReload((n) => n + 1);
         return;
       }
@@ -2857,4 +2864,6 @@ const s = StyleSheet.create({
   statTrack: { flex: 1, height: 9, borderRadius: 5, backgroundColor: c.soft },
   statBar: { height: 9, backgroundColor: c.primary, borderRadius: 5 },
   statNumber: { width: 30, textAlign: 'right', fontWeight: '700', color: c.ink },
+  // 운영 요약은 막대가 없으므로 칸 이름이 남는 너비를 다 쓰고 숫자는 위 막대 표처럼 오른쪽 끝에 붙는다
+  summaryLabel: { flex: 1, fontSize: 12, color: c.ink },
 });
