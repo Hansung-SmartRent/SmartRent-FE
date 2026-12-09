@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Banner, BellButton, Button, Lead, Card, Collapse, MoreToggle, Empty, EquipmentImage, ErrorBanner, formatDate, formatRange, formatWhen, Screen, Section, Title, Pill, bookingStatus, Text } from '../design/components';
+import { Banner, BellButton, Button, Lead, Card, Collapse, MoreToggle, Empty, EquipmentImage, ErrorBanner, prefetchImages, prefetchImagesAsync, formatDate, formatRange, formatWhen, Screen, Section, Title, Pill, bookingStatus, Text } from '../design/components';
 import { colors as c } from '../design/tokens';
 import { accountApi, screenProfile, unreadNotifications, updateMe, useAccountQuery } from '../api/accountApi';
 import { rentalApi } from '../api/rentalApi';
@@ -34,7 +34,21 @@ export default function HomeScreen({ navigation }) {
   const models = useAccountQuery(loadModels, accountId);
   const currentUser = server ? screenProfile(state.user) : sessionUser;
   React.useEffect(() => { if (profile.data) updateMe(run, profile.data); }, [profile.data, run]);
-  const failed = [profile, renting, reserved, notifications, notices, holidays].filter(query => query.error);
+  React.useEffect(() => { if (models.data) prefetchImages(models.data.map(m => m.thumbnailUrl)); }, [models.data]); // 홈이 뜨자마자 기자재 사진을 미리 받아 기기에 저장
+  const failed = [profile, renting, reserved, notifications, notices, holidays, models].filter(query => query.error); // 기자재 목록도 다시 불러와야 카드 사진이 돌아온다
+  // 처음 열 때는 대여·예약·공지·달력·알림 수를 다 받은 뒤 한 번에 그린다(칸이 하나씩 늦게 생겨 화면이 밀리지 않게). 달을 넘길 때는 그대로 둔다
+  const firstReady = React.useRef(false);
+  const dataReady = !server || [profile, renting, reserved, notifications, notices, holidays, models].every(query => query.data !== undefined || query.error);
+  const [photosReady, setPhotosReady] = useState(!server);
+  React.useEffect(() => {
+    if (!dataReady || photosReady) return;
+    // 대여 중 카드에 보일 사진까지 받은 뒤 그린다(최대 1.5초)
+    const ids = new Set((renting.data || []).map(r => r.modelId));
+    const urls = (models.data || []).filter(m => ids.has(m.id)).map(m => m.thumbnailUrl);
+    prefetchImagesAsync(urls).then(() => setPhotosReady(true));
+  }, [dataReady, photosReady, renting.data, models.data]);
+  if (!firstReady.current && dataReady && photosReady) firstReady.current = true;
+  if (!firstReady.current) return <Screen><Empty title="불러오는 중입니다" icon="time-outline" /></Screen>;
   const modelFor = booking => server ? { name: booking.modelName, thumbnailUrl: (models.data || []).find(model => model.id === booking.modelId)?.thumbnailUrl || null } : state.models.find(model => model.id === booking.modelId);
   const own = server ? [...(renting.data || []), ...(reserved.data || [])].map(localRental) : state.bookings.filter(b => b.userId === currentUser.id);
   const active = own.filter(b => b.status === 'RENTING');
@@ -50,7 +64,7 @@ export default function HomeScreen({ navigation }) {
   const days = Array.from({length: lastOfMonth.getDate()}, (_, i) => i + 1);
   const first = month.getDay();
   const notice = server ? notices.data?.items?.[0] : state.notices[0];
-  return <Screen><Title subtitle="필요한 기자재를 찾고, 대여 일정을 확인하세요." right={server ? <Pressable accessibilityRole="button" accessibilityLabel={`알림${notifications.data ? ` ${notifications.data}건 읽지 않음` : ''}`} onPress={()=>navigation.navigate('Notifications')} style={s.arrow}><Ionicons name="notifications-outline" size={24} color={c.ink}/>{notifications.data?<Text style={s.badge}>{notifications.data > 99 ? '99+' : notifications.data}</Text>:null}</Pressable> : <BellButton onPress={() => navigation.navigate('Notifications')} />}>안녕하세요, {currentUser.name}님</Title><ErrorBanner />{failed.map((query,index)=><Banner key={index} tone="danger" text={query.error}/>)}{failed.length?<Button title="다시 불러오기" kind="quiet" onPress={()=>failed.forEach(query=>query.reload())}/>:null}
+  return <Screen><Title subtitle="필요한 기자재를 찾고, 대여 일정을 확인하세요." right={server ? <Pressable accessibilityRole="button" accessibilityLabel={`알림${notifications.data ? ` ${notifications.data}건 읽지 않음` : ''}`} onPress={()=>navigation.navigate('Notifications')} style={s.arrow}><Ionicons name="notifications-outline" size={24} color={c.ink}/>{notifications.data?<Text style={s.badge}>{notifications.data > 99 ? '99+' : notifications.data}</Text>:null}</Pressable> : <BellButton onPress={() => navigation.navigate('Notifications')} />}>안녕하세요, {currentUser.name}님</Title><ErrorBanner />{[...new Set(failed.map(query=>query.error))].map(message=><Banner key={message} tone="danger" text={message}/>)}{failed.length?<Button title="다시 불러오기" kind="quiet" onPress={()=>failed.forEach(query=>query.reload())}/>:null}
     {currentUser.approval !== 'approved' ? <Card><Text style={s.cardTitle}>{currentUser.approval==='rejected'?'학생증이 반려되었습니다':currentUser.approval==='none'?'학생증 제출이 필요합니다':'승인 대기 중'}</Text><Text style={s.muted}>{currentUser.approval==='rejected'?`반려 사유: ${currentUser.rejectReason||'확인 필요'}`:'관리자 승인 후 대여 신청이 가능합니다.'}</Text>{['rejected','none'].includes(currentUser.approval)?<Button title={currentUser.approval==='none'?'학생증 제출':'학생증 다시 제출'} onPress={()=>navigation.navigate('Resubmit')}/>:null}</Card> : null}
     <Section title="지금 대여 중">{server && renting.data === undefined ? (renting.error ? null : <Lead>대여 내역을 불러오는 중입니다.</Lead>) : active.length ? (active.length === 1 ? <RentingCard booking={active[0]} model={modelFor(active[0])} navigation={navigation} /> : <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.rentingScroll}>{active.map(b => <View key={b.id} style={s.rentingSlide}><RentingCard booking={b} model={modelFor(b)} navigation={navigation} /></View>)}</ScrollView>) : <Card><Empty title="대여 중인 기자재가 없습니다" body="기자재를 찾아 예약해 보세요." /></Card>}</Section>
     <Pressable accessibilityRole="button" accessibilityLabel="기자재 찾기 도우미" onPress={()=>navigation.navigate('Assistant')} android_ripple={{ color: c.softPress }} style={({pressed})=>[s.searchShortcut, pressed && {backgroundColor: c.softPress}]}><Ionicons name="sparkles-outline" size={20} color={c.primary}/><Text style={s.searchPlaceholder}>AI에게 어떤 기자재가 필요한지 물어보세요!</Text></Pressable><Section title="빠른 메뉴"><View style={s.quickRow}>{[['cube-outline','기자재 찾기','List'],['scan-outline','기기 찾기','Scan'],['chatbubble-ellipses-outline','문의하기','Inquiry']].map(([icon, title, route]) => <Pressable key={route} accessibilityRole="button" accessibilityLabel={title} onPress={() => navigation.navigate(route)} android_ripple={{ color: c.softPress }} style={({pressed}) => [s.quick, pressed && {backgroundColor: c.softPress}]}><Ionicons name={icon} size={24} color={c.primary} /><Text style={s.quickText}>{title}</Text></Pressable>)}</View></Section>

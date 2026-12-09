@@ -10,9 +10,9 @@ import { useApp } from '../state/AppProvider';
 import { getToken, rentalApi } from '../api/rentalApi';
 
 // 아바타는 가운데 로봇 그림을 동그라미 안에 얼굴이 보이게 넣은 것(날아간 로봇이 도착한 모습과 같다).
-const AVATAR = 32; const CROP = { width: 44, height: 37, left: -6, top: 1 };
+const AVATAR = 32; const CROP = { width: 43, height: 36, left: -6, top: 3 };
 const heroImage = require('../assets/brand/assistant-upper.png');
-const keywords = [['노트북','노트북'],['영상','카메라'],['촬영','카메라'],['사진','카메라'],['3d','3D 프린터'],['출력','3D 프린터'],['모델링','3D 프린터'],['가공','레이저 커팅기'],['절단','레이저 커팅기'],['vr','VR/AR/기타'],['가상','VR/AR/기타'],['모니터','모니터'],['발표','모니터'],['스캔','3D 스캐너']];
+const keywords = [['노트북','노트북'],['영상','카메라'],['촬영','카메라'],['사진','카메라'],['3d','3D 프린터'],['출력','3D 프린터'],['모델링','3D 프린터'],['가공','제작·가공 장비'],['절단','레이저 커팅기'],['vr','VR·AR'],['가상','VR·AR'],['모니터','모니터'],['발표','모니터'],['스캔','3D 스캐너']];
 const EXAMPLES = ['졸업 작품 영상을 찍고 싶어요', '3D로 시제품을 뽑아야 해요', '발표용 보조 화면이 필요해요'];
 
 function Appear({ children, delay = 0, style }) {

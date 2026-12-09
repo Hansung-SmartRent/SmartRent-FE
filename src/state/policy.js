@@ -244,10 +244,18 @@ function noShowText(b) {
   const why = b?.cancelReason === '기기 반납 후 30분 내 미수령' ? '기기 반납 후 30분 안에' : b?.cancelReason === '예약한 날 운영 시간 내 미수령' ? '예약한 날 운영 시간 안에' : '예약 시간 10분 안에';
   return `${why} 수령하지 않아 경고 1회가 부여되었습니다.`;
 }
+// 알림 본문 앞에 예약한 모델 이름을 붙인다. 예약이나 모델을 찾지 못하면 본문만 쓴다
+function withModelName(next, booking, text) {
+  const name = booking ? next.models.find(m => m.id === booking.modelId)?.name : null;
+  return name ? `${name} ${text}` : text;
+}
 function addWarning(next, userId, kind, bookingId, now) {
   if (next.warnings.some(w => w.bookingId === bookingId && w.kind === kind)) return;
   next.warnings.unshift({ id: id('w'), userId, kind, bookingId, createdAt: iso(now), revokedAt: null, expiresAt: null });
-  notify(next, userId, '경고 부여', kind === 'NO_SHOW' ? noShowText(next.bookings.find(b => b.id === bookingId)) : kind === 'DAMAGE' ? '기기 훼손으로 경고 1회가 부여되었습니다.' : '연체 반납으로 경고 1회가 부여되었습니다.', 'WARNING', bookingId);
+  // 경고가 여러 건일 때 어느 기자재 경고인지 알 수 있게 모델 이름을 앞에 붙인다(서버 알림과 같은 방식)
+  const booking = next.bookings.find(b => b.id === bookingId);
+  const text = kind === 'NO_SHOW' ? noShowText(booking) : kind === 'DAMAGE' ? '기기 훼손으로 경고 1회가 부여되었습니다.' : '연체 반납으로 경고 1회가 부여되었습니다.';
+  notify(next, userId, '경고 부여', withModelName(next, booking, text), 'WARNING', bookingId);
   applySuspension(next, userId, now);
 }
 // 유효 경고가 3회 이상이면 이용 정지: 대여 중인 기기가 있으면 반납할 때까지, 없으면 6개월. 이미 정지 중이면 그대로 둔다.
@@ -256,7 +264,7 @@ function applySuspension(next, userId, now) {
     const u = findUser(next, userId); u.suspendedUntilReturn = next.bookings.some(b => b.userId === userId && HELD.includes(b.status));
     if (!u.suspendedUntilReturn) u.suspendedUntil = iso(addCalendarMonths(now, 6));
     for (const b of next.bookings) if (b.userId === userId && ['RESERVED', 'WAITING'].includes(b.status)) { b.status = 'CANCELLED'; b.cancelReason = '경고 3회 이용 정지'; }
-    for (const b of next.bookings) if(b.userId===userId&&HELD.includes(b.status)&&!b.returnRequired){b.returnRequired=true;notify(next,userId,'즉시 반납 필요','이용 정지로 보유 중인 기기를 반납해 주세요.','RETURN_REQUIRED',b.id);}
+    for (const b of next.bookings) if(b.userId===userId&&HELD.includes(b.status)&&!b.returnRequired){b.returnRequired=true;notify(next,userId,'즉시 반납 필요',`이용 정지로 보유 중인 ${withModelName(next,b,'기기를 반납해 주세요.')}`,'RETURN_REQUIRED',b.id);}
     notify(next, userId, '이용 정지', '경고 3회로 미수령 예약이 취소되었습니다. 대여 중인 기기는 반납해야 합니다.', 'SUSPEND');
   }
 }
@@ -355,7 +363,7 @@ function revokeWarning(state, warningId, actorId, reason) {
   const w=next.warnings.find(x=>x.id===warningId);if(!w||w.revokedAt)fail('유효한 경고를 찾을 수 없습니다.');
   w.revokedAt=iso(Date.now());w.revokeReason=reason||'관리자 정정';const u=findUser(next,w.userId);
   if(activeWarnings(next,u.id).length<3){u.suspendedUntilReturn=false;u.suspendedUntil=null;for(const b of next.bookings)if(b.userId===u.id)b.returnRequired=false;}
-  notify(next,u.id,'경고 철회',w.revokeReason,'WARNING',w.id);audit(next,'WARNING_REVOKE',`${w.id} / ${w.revokeReason}`,actorId);return next;
+  notify(next,u.id,'경고 철회',withModelName(next,next.bookings.find(b=>b.id===w.bookingId),`경고가 철회되었습니다. 사유: ${w.revokeReason}`),'WARNING',w.id);audit(next,'WARNING_REVOKE',`${w.id} / ${w.revokeReason}`,actorId);return next;
 }
 function invalidateBookings(state, modelId, date, reason, actorId) {
   const next = clone(state); for (const b of next.bookings) if (['RESERVED', 'WAITING'].includes(b.status) && stamp(b.end) > Date.now() && (!modelId || b.modelId === modelId) && (dateKey(b.start)===dateKey(date)||dateKey(b.end)===dateKey(date)) && (next.holidays.some(h=>h.date===dateKey(date)) || !bookingWithinHours(next,findModel(next,b.modelId),b))) {
