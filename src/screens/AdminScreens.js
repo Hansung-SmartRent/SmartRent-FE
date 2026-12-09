@@ -1373,6 +1373,7 @@ export function AdminModelEdit({ route, navigation }) {
   const [category, setCategory] = useState(localModel?.category || '');
   const [maker, setMaker] = useState(localModel?.manufacturer || '');
   const [purpose, setPurpose] = useState(localModel?.purpose || '');
+  const [spec, setSpec] = useState(localModel?.spec || '');
   const [location, setLocation] = useState(localModel?.location || '');
   const [contact, setContact] = useState(localModel?.contact || '');
   const [time, setTime] = useState(localModel?.operatingTime || '09:00~20:00');
@@ -1395,6 +1396,7 @@ export function AdminModelEdit({ route, navigation }) {
       setCategory(data?.category || '');
       setMaker(data?.manufacturer || '');
       setPurpose(data?.purpose || '');
+      setSpec(data?.spec || '');
       setLocation(data?.location || '');
       setContact(data?.contact || '');
       const opTime = data?.operatingTime || (data?.openTime && data?.closeTime ? `${data.openTime}~${data.closeTime}` : '09:00~20:00');
@@ -1423,7 +1425,7 @@ export function AdminModelEdit({ route, navigation }) {
     }
     if (token && !location.trim()) { Alert.alert('대여 장소를 입력해 주세요'); return; }
     // 서버가 받는 글자 수(ModelWriteRequest)
-    const tooLong = [['분류', category, 20], ['모델명', name, 100], ['제조사', maker, 50], ['활용 목적', purpose, 200], ['대여 장소', location, 100], ['연락처', contact, 30]]
+    const tooLong = [['분류', category, 20], ['모델명', name, 100], ['제조사', maker, 50], ['활용 목적', purpose, 200], ['사양', spec, 300], ['대여 장소', location, 100], ['연락처', contact, 30]]
       .find(([, v, max]) => v.trim().length > max);
     if (tooLong) { Alert.alert(`${tooLong[0]}은(는) ${tooLong[2]}자까지 입력할 수 있습니다`); return; }
     const [openTime, closeTime] = time.split('~');
@@ -1432,6 +1434,7 @@ export function AdminModelEdit({ route, navigation }) {
       category: category.trim(),
       manufacturer: maker.trim(),
       purpose: purpose.trim(),
+      spec: spec.trim() || null,
       location: location.trim(),
       contact: contact.trim(),
       operatingTime: time,
@@ -1633,6 +1636,7 @@ export function AdminModelEdit({ route, navigation }) {
       <Field label="분류" value={category} onChangeText={setCategory} />
       <Field label="제조사" value={maker} onChangeText={setMaker} />
       <Field label="활용 목적" value={purpose} onChangeText={setPurpose} multiline />
+      <Field label="사양" note="제조사 공개 사양 · 300자까지" value={spec} onChangeText={setSpec} placeholder="예: 2420만 화소, 4K 30p, 약 500g" multiline maxLength={300} />
       <Field label="대여 장소" value={location} onChangeText={setLocation} />
       <Field label="연락처" value={contact} onChangeText={setContact} />
       <TimeRangeField label="운영 시간" value={time} onChange={setTime} />
