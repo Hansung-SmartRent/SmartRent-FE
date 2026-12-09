@@ -1,8 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, Image, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Animated, Easing, Image, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
-import { Button, Card, EquipmentImage, ScanSheet, Screen, Section, Sheet, Title, Text, useToast } from '../design/components';
+import { Button, Card, EquipmentImage, PhotoSheet, ScanSheet, Screen, Section, Sheet, Title, Text, useToast } from '../design/components';
 import { colors as c } from '../design/tokens';
 import { FONT } from '../design/fonts';
 import { useApp } from '../state/AppProvider';
@@ -19,6 +19,7 @@ export default function ScanScreen({ navigation, route }) {
   const [searching, setSearching] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [photoSheet, setPhotoSheet] = useState(false);
+  const [camera, setCamera] = useState(false);
   const insets = useSafeAreaInsets();
   const { toast, show } = useToast({ top: insets.top + 12 }); // 탭 화면은 머리 막대가 없어서 상태 표시줄 아래에 띄운다
   useEffect(() => { if (route?.params?.scan) setScanning(true); }, [route?.params?.scan]);
@@ -38,15 +39,8 @@ export default function ScanScreen({ navigation, route }) {
         Alert.alert('카메라를 열 수 없습니다', '카메라는 휴대폰 앱에서 사용할 수 있습니다. 웹에서는 갤러리에서 사진을 선택해 주세요.');
         return;
       }
-      if (from === 'camera') {
-        const perm = await ImagePicker.requestCameraPermissionsAsync();
-        if (!perm.granted) {
-          Alert.alert('카메라 권한이 필요합니다', '설정에서 카메라 사용을 허용해 주세요.');
-          return;
-        }
-      }
-      const opts = { mediaTypes: ['images'], quality: 0.7 };
-      const res = from === 'camera' ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
+      if (from === 'camera') { setCamera(true); return; }
+      const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7 });
       if (!res.canceled) openPhoto(res.assets?.[0]);
     } catch (e) {
       Alert.alert(from === 'camera' ? '카메라를 열 수 없습니다' : '사진을 불러올 수 없습니다', from === 'camera' ? '이 기기에서는 카메라를 쓸 수 없습니다. 앨범에서 골라 주세요.' : String(e?.message || e));
@@ -76,6 +70,7 @@ export default function ScanScreen({ navigation, route }) {
   };
   return <View style={s.fill}><Screen scroll={false}>
     <Title subtitle="기자재를 찍거나 이름으로 찾아 어떤 기자재인지 확인하세요.">기자재 스캔</Title>
+    <PhotoSheet visible={camera} onClose={() => setCamera(false)} onTaken={image => { setCamera(false); setTimeout(() => openPhoto(image), 350); }} />
     <ScanSheet visible={scanning} onClose={() => setScanning(false)} onScanned={fromCode} title="기자재 스캔" />
     <Sheet visible={photoSheet} onClose={() => setPhotoSheet(false)} title="사진으로 찾기"><Text>사진은 비슷한 기자재를 찾는 데만 쓰고 저장하지 않아요. 사람 얼굴이 나오지 않게 찍어 주세요.</Text><Button title="카메라로 찍기" icon="camera-outline" kind="secondary" onPress={() => shoot('camera')} /><Button title="앨범에서 고르기" icon="images-outline" kind="secondary" onPress={() => shoot('library')} /></Sheet>
     <Section title="찍어서 찾기">
@@ -105,9 +100,9 @@ export default function ScanScreen({ navigation, route }) {
                 {matches.map(m => <Pressable key={m.id} accessibilityRole="button" accessibilityLabel={`${m.name} 상세 보기`} onPress={() => open(m)} android_ripple={{ color: c.softPress }} style={({ pressed }) => [s.row, pressed && s.rowPressed]}>
                   <EquipmentImage model={m} uri={server ? m.thumbnailUrl : undefined} style={s.rowImage} />
                   <View style={s.rowText}>
-                    <Text style={s.rowCategory}>{m.category}</Text>
+                    {m.category ? <Text style={s.rowCategory}>{m.category}</Text> : null}
                     <Text style={s.rowName} numberOfLines={1}>{m.name}</Text>
-                    <Text style={s.rowMeta} numberOfLines={1}>{m.manufacturer}</Text>
+                    {m.manufacturer ? <Text style={s.rowMeta} numberOfLines={1}>{m.manufacturer}</Text> : null}
                   </View>
                   <Ionicons name="chevron-forward" size={18} color={c.muted} />
                 </Pressable>)}
@@ -135,6 +130,16 @@ export function PhotoResultScreen({ navigation, route }) {
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(!!token);
   const [error, setError] = useState('');
+  // 분석하는 동안 초록 게이지가 천천히 90%까지 차고, 서버 답이 오면 끝까지 채운 뒤 결과를 보여 준다
+  const gauge = useRef(new Animated.Value(0)).current;
+  const [gaugeDone, setGaugeDone] = useState(!token);
+  useEffect(() => {
+    if (!token) return;
+    if (loading) { gauge.setValue(0); setGaugeDone(false); Animated.timing(gauge, { toValue: 0.9, duration: 8000, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start(); return; }
+    gauge.stopAnimation();
+    Animated.timing(gauge, { toValue: 1, duration: 300, easing: Easing.out(Easing.quad), useNativeDriver: false }).start(() => setGaugeDone(true));
+  }, [loading, token, gauge]);
+  const judging = loading || !gaugeDone;
   useEffect(() => {
     if (!token || !uri) return;
     let active = true; setLoading(true); setError('');
@@ -146,18 +151,18 @@ export function PhotoResultScreen({ navigation, route }) {
   return <Screen>
     {uri ? <Image source={{ uri }} style={s.shot} resizeMode="cover" accessibilityLabel="찍은 사진" /> : null}
     <Section title="비슷한 기자재">
-      {loading ? <Text>불러오는 중입니다</Text> : error ? <Text>{error}</Text> : !picks.length ? <Text>사진과 비슷한 기자재를 찾지 못했어요</Text> : null}
-      <Card style={s.resultCard}>{picks.map((m, i) => <Pressable key={m.id} accessibilityRole="button" accessibilityLabel={`${m.name} 상세 보기`} onPress={() => navigation.navigate('Detail', { modelId: m.id })} android_ripple={{ color: c.softPress }} style={({ pressed }) => [s.row, i === picks.length - 1 && s.rowLast, pressed && s.rowPressed]}>
+      {judging ? <View accessibilityRole="progressbar" accessibilityLabel="사진을 분석하고 있어요"><Text style={s.gaugeText}>사진을 분석하고 있어요</Text><View style={s.gaugeTrack}><Animated.View style={[s.gaugeFill, { width: gauge.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }) }]} /></View></View> : error ? <Text>{error}</Text> : !picks.length ? <Text>사진과 비슷한 기자재를 찾지 못했어요</Text> : null}
+      {!judging && picks.length ? <Card style={s.resultCard}>{picks.map((m, i) => <Pressable key={m.id} accessibilityRole="button" accessibilityLabel={`${m.name} 상세 보기`} onPress={() => navigation.navigate('Detail', { modelId: m.id })} android_ripple={{ color: c.softPress }} style={({ pressed }) => [s.row, i === picks.length - 1 && s.rowLast, pressed && s.rowPressed]}>
         <EquipmentImage model={m} uri={token ? m.thumbnailUrl : undefined} style={s.resultImage} />
-        <View style={s.rowText}><Text style={s.rowCategory}>{m.category}</Text><Text style={s.rowName} numberOfLines={2}>{m.name}</Text><Text style={s.rowMeta} numberOfLines={1}>{m.manufacturer}</Text></View>
+        <View style={s.rowText}>{m.category ? <Text style={s.rowCategory}>{m.category}</Text> : null}<Text style={s.rowName} numberOfLines={2}>{m.name}</Text>{m.manufacturer ? <Text style={s.rowMeta} numberOfLines={1}>{m.manufacturer}</Text> : null}</View>
         <Ionicons name="chevron-forward" size={18} color={c.muted} />
-      </Pressable>)}</Card>
+      </Pressable>)}</Card> : null}
     </Section>
     <View style={s.fallback}><Text style={s.fallbackText}>찾는 기자재가 없나요?</Text><Button title="QR·바코드로 찾기" icon="qr-code-outline" kind="secondary" onPress={() => navigation.navigate('Main', { screen: 'Scan', params: { scan: Date.now() } })} /></View>
   </Screen>;
 }
 const s = StyleSheet.create({ fill: { flex: 1 },
-  shot: { width: '100%', aspectRatio: 4 / 3, borderRadius: 16, backgroundColor: c.surfacePress },
+  shot: { width: '100%', aspectRatio: 4 / 3, borderRadius: 16, backgroundColor: c.surfacePress }, gaugeText: { fontSize: 14, color: c.muted, marginBottom: 10 }, gaugeTrack: { height: 10, borderRadius: 5, backgroundColor: c.successSoft, overflow: 'hidden' }, gaugeFill: { height: 10, borderRadius: 5, backgroundColor: '#22C55E' },
   resultCard: { padding: 0, overflow: 'hidden' },
   rowLast: { borderBottomWidth: 0 },
   resultImage: { width: 56, height: 56 },
@@ -171,7 +176,7 @@ const s = StyleSheet.create({ fill: { flex: 1 },
   searchWrap: { position: 'relative', zIndex: 10 },
   searchBox: { height: 52, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, borderRadius: 12, paddingHorizontal: 16 },
   searchInput: { fontFamily: FONT.regular, flex: 1, fontSize: 15, color: c.ink },
-  dropdown: { position: 'absolute', top: 60, left: 0, right: 0, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, borderRadius: 12, overflow: 'hidden', shadowColor: c.primary, shadowOpacity: 0.08, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 4 },
+  dropdown: { position: 'absolute', top: 60, left: 0, right: 0, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, borderRadius: 12, overflow: 'hidden', shadowColor: c.shadow, shadowOpacity: 0.08, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: Platform.OS === 'android' ? 0 : 4 },
   dropdownScroll: { maxHeight: 340 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: c.border },
   rowPressed: { backgroundColor: c.softPress },

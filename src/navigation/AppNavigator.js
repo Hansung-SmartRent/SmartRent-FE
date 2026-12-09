@@ -72,7 +72,7 @@ function TabBar({ state, descriptors, navigation, position }) {
         const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
         if (!focused && !event.defaultPrevented) navigation.navigate(route.name);
       };
-      return <Pressable key={route.key} accessibilityRole="tab" accessibilityLabel={options.title} accessibilityState={{ selected: focused }} onPress={onPress} android_ripple={{ color: c.softPress, borderless: true }} style={({ pressed }) => [s.tab, pressed && { opacity: 0.6 }]}>
+      return <Pressable key={route.key} accessibilityRole="tab" accessibilityLabel={options.title} accessibilityState={{ selected: !!focused }} onPress={onPress} android_ripple={{ color: c.softPress, borderless: true }} style={({ pressed }) => [s.tab, pressed && { opacity: 0.6 }]}>
         <View style={s.tabFace}><Ionicons name={options.tabBarIconName} size={22} color={c.muted} /><Text style={s.tabLabel}>{options.title}</Text></View>
         <Animated.View pointerEvents="none" style={[s.tabFace, s.tabFaceOn, { opacity: on }]}><Ionicons name={options.tabBarIconName} size={22} color={c.primary} /><Text style={[s.tabLabel, s.active]}>{options.title}</Text></Animated.View>
       </Pressable>;
@@ -102,7 +102,7 @@ export default function AppNavigator() {
   const role = currentUser?.role;
   const visible = Object.entries(stackScreens).filter(([name]) => role === 'admin' ? !studentOnly.includes(name) : !adminOnly.includes(name));
   return <NavigationContainer key={`${currentUser?.id || 'guest'}-${role || 'guest'}`} ref={navRef} onReady={recoverPendingPhoto}>
-    <Stack.Navigator screenOptions={{ headerStyle: { backgroundColor: c.bg }, headerTintColor: c.ink, headerTitleStyle: { fontFamily: FONT.bold }, headerBackButtonDisplayMode: 'minimal', headerBackTitle: '', contentStyle: { backgroundColor: c.bg }, headerShadowVisible: false }}>
+    <Stack.Navigator screenOptions={{ headerStyle: { backgroundColor: c.bg }, headerTintColor: c.ink, headerTitleStyle: { fontFamily: FONT.bold }, headerBackButtonDisplayMode: 'minimal', headerBackTitle: '뒤로', contentStyle: { backgroundColor: c.bg }, headerShadowVisible: false }}>
       {currentUser?.role === 'staff'
         ? <Stack.Screen name="StaffWait" component={StaffWaitScreen} options={{ headerShown: false }} />
         : currentUser
@@ -113,7 +113,7 @@ export default function AppNavigator() {
         : <>
             <Stack.Screen name="Login" component={LoginScreen} options={{ title: '로그인' }} />
             <Stack.Screen name="Signup" component={SignupScreen} options={{ title: '회원가입' }} />
-            <Stack.Screen name="Password" component={PasswordScreen} options={{ title: '비밀번호' }} />
+            <Stack.Screen name="Password" component={PasswordScreen} options={{ title: '비밀번호 찾기' }} />
           </>}
     </Stack.Navigator>
   </NavigationContainer>;

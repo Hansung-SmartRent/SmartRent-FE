@@ -103,7 +103,7 @@ export function StudentIdCropper({ asset, onCancel, onDone, Text }) {
       </View>
       <View style={[styles.foot, { paddingBottom: Math.max(24, inset.bottom + 8) }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="다른 사진 고르기" onPress={onCancel} style={({ pressed }) => [styles.btn, styles.btnGhost, pressed && { opacity: 0.7 }]}><Text style={styles.btnGhostText}>취소</Text></Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="이대로 자르기" accessibilityState={{ disabled: busy }} disabled={busy} onPress={done} style={({ pressed }) => [styles.btn, styles.btnPrimary, pressed && { backgroundColor: c.primaryPress }]}>{busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnPrimaryText}>완료</Text>}</Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="이대로 자르기" accessibilityState={{ disabled: !!busy }} disabled={busy} onPress={done} style={({ pressed }) => [styles.btn, styles.btnPrimary, pressed && { backgroundColor: c.primaryPress }]}>{busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnPrimaryText}>완료</Text>}</Pressable>
       </View>
     </GestureHandlerRootView>
   </AppModal>;
