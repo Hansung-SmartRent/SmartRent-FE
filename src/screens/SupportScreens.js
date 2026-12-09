@@ -94,6 +94,9 @@ function QueryStatus({ query }) {
   return query.data === undefined ? <Lead>불러오는 중입니다.</Lead> : null;
 }
 
+// 서버 경고 알림 본문은 'NO_SHOW 경고가 부여되었습니다.'처럼 영어 종류를 그대로 넣는다. 한글로 바꿔 보인다
+const WARNING_WORDS = { LATE: '반납 연체', NO_SHOW: '예약 미수령', DAMAGE: '기기 훼손' };
+const noticeBody = body => String(body ?? '').replace(/\b(LATE|NO_SHOW|DAMAGE)(?= 경고)/g, w => WARNING_WORDS[w]);
 export function NotificationsScreen(props) {
   const { state } = useApp();
   return state.accessToken ? <ServerNotificationsScreen {...props}/> : <DemoNotificationsScreen {...props}/>;
@@ -122,10 +125,10 @@ function ServerNotificationsScreen({ navigation }) {
   return <Screen>
     <QueryStatus query={query}/>
     {query.data ? <>
-      <Button title="모두 읽음" kind="quiet" compact disabled={busy} onPress={()=>open(null)}/>
+      {query.data.items.some(item=>!item.read)||query.data.page.totalPages>1?<Button title="모두 읽음" kind="quiet" compact disabled={busy} onPress={()=>open(null)}/>:null}
       {query.data.items.map(item=><Card key={item.id} style={[s.card,!item.read&&s.unread]} onPress={()=>open(item)}>
         <View style={s.reqHead}><Text style={s.heading}>{item.title}</Text>{!item.read?<View style={s.dot}/>:null}</View>
-        <Text style={s.reqBody}>{item.body}</Text><Text style={s.meta}>{formatDate(item.createdAt)}</Text>
+        <Text style={s.reqBody}>{noticeBody(item.body)}</Text><Text style={s.meta}>{formatDate(item.createdAt)}</Text>
       </Card>)}
       {!query.data.items.length?<Empty title="알림이 없습니다"/>:null}
       {page>0?<Button title="이전 페이지" kind="secondary" onPress={()=>setPage(value=>value-1)}/>:null}

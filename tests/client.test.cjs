@@ -78,9 +78,56 @@ test('logout uses rotated refresh token and optional push token then clears stat
 });
 
 test('logout clears local session even on network failure', async () => {
-  const t = await setup(() => { throw new Error('offline'); });
-  await assert.rejects(t.client.logout(), /offline/);
+  const cause = new Error('Network request failed');
+  const t = await setup(() => { throw cause; });
+  await assert.rejects(t.client.logout(), error => {
+    assert.equal(error.message, '서버에 연결할 수 없습니다. 인터넷 연결을 확인해 주세요.');
+    assert.equal(error.network, true);
+    assert.equal(error.cause, cause);
+    return true;
+  });
   assert.equal(t.state(), null);
+});
+
+for (const failureKind of ['network', 500, 503]) {
+  test(`refresh failure (${failureKind}) preserves login and the next request retries refresh`, async () => {
+    const cause = new Error('Network request failed');
+    const t = await setup((call, n) => {
+      if (n === 1) {
+        if (failureKind === 'network') throw cause;
+        return failure(failureKind);
+      }
+      return call.path.endsWith('/refresh') ? ok(auth(2)) : ok({ id: 7 });
+    }, { ...auth(1), accessTokenExpiresAt: 0 });
+    await assert.rejects(t.client.request('/private'), error => {
+      if (failureKind === 'network') {
+        assert.equal(error.network, true);
+        assert.equal(error.cause, cause);
+      } else assert.equal(error.status, failureKind);
+      return true;
+    });
+    assert.equal(t.state().accessToken, 'access-1');
+    assert.equal(t.state().refreshToken, 'refresh-1');
+    assert.deepEqual(await t.client.request('/private'), { id: 7 });
+    assert.equal(t.calls.filter(call => call.path.endsWith('/refresh')).length, 2);
+    assert.equal(t.calls[2].headers.Authorization, 'Bearer access-2');
+  });
+}
+
+for (const status of [400, 401]) {
+  test(`refresh rejection (${status}) clears the expired session`, async () => {
+    const t = await setup(() => failure(status), { ...auth(1), accessTokenExpiresAt: 0 });
+    await assert.rejects(t.client.request('/private'), { status });
+    assert.equal(t.state(), null);
+    assert.equal(t.calls.length, 1);
+  });
+}
+
+test('a missing refresh token clears the expired session without sending a request', async () => {
+  const t = await setup(() => assert.fail('unexpected request'), { ...auth(1), refreshToken: null, accessTokenExpiresAt: 0 });
+  await assert.rejects(t.client.request('/private'), { status: 401 });
+  assert.equal(t.state(), null);
+  assert.equal(t.calls.length, 0);
 });
 
 test('an in-flight refresh cannot restore a cleared session', async () => {

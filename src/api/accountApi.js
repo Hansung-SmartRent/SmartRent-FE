@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import { File } from 'expo-file-system';
 import { useCallback, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import { client, request } from './client';
@@ -16,8 +17,9 @@ async function imageForm(image, fields = {}) {
     const file = image.file || await (await fetch(uri)).blob();
     form.append('image', file, file.name || (file.type === 'image/png' ? 'image.png' : 'image.jpg'));
   } else {
+    // Expo 57의 fetch는 { uri, type, name } 모양을 받지 못해서 파일 객체로 넣는다
     const type = image.mimeType || (/\.png$/i.test(uri) ? 'image/png' : 'image/jpeg');
-    form.append('image', { uri, type, name: image.fileName || (type === 'image/png' ? 'image.png' : 'image.jpg') });
+    form.append('image', new File(uri), image.fileName || (type === 'image/png' ? 'image.png' : 'image.jpg'));
   }
   return form;
 }
@@ -51,8 +53,9 @@ export const accountApi = {
   notices: () => get('/notices', { page: 0, size: 20 }),
 };
 
+// 화면에는 서버가 준 한국어 문장만 보인다. 영어 오류 코드(WITHDRAW_BLOCKED_HELD 등)는 문장이 없을 때만 쓴다
 export function apiError(error) {
-  return [error.errorCode, error.message].filter(Boolean).join(' · ');
+  return error?.message || error?.errorCode || '요청을 처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
 }
 
 export function updateMe(run, user) {
