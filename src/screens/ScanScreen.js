@@ -73,6 +73,14 @@ export default function ScanScreen({ navigation, route }) {
     <PhotoSheet visible={camera} onClose={() => setCamera(false)} onTaken={image => { setCamera(false); setTimeout(() => openPhoto(image), 350); }} />
     <ScanSheet visible={scanning} onClose={() => setScanning(false)} onScanned={fromCode} title="기자재 스캔" />
     <Sheet visible={photoSheet} onClose={() => setPhotoSheet(false)} title="사진으로 찾기"><Text>사진은 비슷한 기자재를 찾는 데만 쓰고 저장하지 않아요. 사람 얼굴이 나오지 않게 찍어 주세요.</Text><Button title="카메라로 찍기" icon="camera-outline" kind="secondary" onPress={() => shoot('camera')} /><Button title="앨범에서 고르기" icon="images-outline" kind="secondary" onPress={() => shoot('library')} /></Sheet>
+    <Card style={s.ask} accessibilityLabel="AI에게 묻기" onPress={() => navigation.navigate('Assistant')}>
+      <View style={s.modeIcon}><Ionicons name="sparkles-outline" size={26} color={c.primary} /></View>
+      <View style={s.askText}>
+        <Text style={s.askTitle}>AI에게 묻기</Text>
+        <Text style={s.askBody}>하려는 일을 말하면 맞는 기자재를 찾아 드려요</Text>
+      </View>
+      <Ionicons name="chevron-forward" size={18} color={c.muted} />
+    </Card>
     <Section title="찍어서 찾기">
       <View style={s.modeRow}>
         <Card style={s.mode} accessibilityLabel="사진으로 찾기" onPress={() => setPhotoSheet(true)}>
@@ -168,6 +176,10 @@ const s = StyleSheet.create({ fill: { flex: 1 },
   resultImage: { width: 56, height: 56 },
   fallback: { gap: 8 },
   fallbackText: { fontSize: 14, color: c.muted, textAlign: 'center' },
+  ask: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  askText: { flex: 1, gap: 4 },
+  askTitle: { fontSize: 15, fontWeight: '700', color: c.ink },
+  askBody: { fontSize: 12, lineHeight: 18, color: c.muted },
   modeRow: { flexDirection: 'row', gap: 12 },
   mode: { flex: 1, alignItems: 'center', paddingVertical: 20, gap: 8 },
   modeIcon: { width: 48, height: 48, borderRadius: 24, backgroundColor: c.soft, alignItems: 'center', justifyContent: 'center' },

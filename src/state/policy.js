@@ -383,4 +383,15 @@ function reduceCapacity(state, modelId, actorId) {
   for (const b of future) if (availableCount(next, model, b.start, b.end, [b.id]) < 1) { b.status = 'CANCELLED'; b.cancelReason = '기기 수량 변경'; notify(next, b.userId, '기기 수량 변경으로 예약 취소', '운영 가능 기기 수량이 감소했습니다.', 'CANCEL', b.id); }
   audit(next, 'CAPACITY', model.name, actorId); return next;
 }
-module.exports = { reservableSlots, whenText, noShowText, closedDay, openFor, closeFor, longTermEnd, demoOtpError, applySuspension, setSchoolDomains, getSchoolDomains, ACTIVE, HELD, validSchoolEmail, validDemoOtp, withdraw, restoreRetainedWarnings, archiveModel, dateKey, clone, stamp, iso, day, addDays, closeAt, nextFriday, followingFriday, addCalendarMonths, overlaps, hoursFor, slotsFor, availableCount, groupSlots, activeWarnings, suspended, reserve, cancelBooking, pickup, walkIn, walkInEndOptions, discoverDamage, reportBroken, returnUnit, extend, reconcile, invalidateBookings, reduceCapacity, correctNoShow, correctReturn, revokeWarning, notify, notifyAdmins, audit, findModel, findBooking, findUser, id };
+// 홈 달력에서 한 날에 걸친 내 예약·대여 항목. 달력 선과 같은 기준을 쓴다(장기 대여는 예약이면 받는 날, 대여 중이면 반납일만).
+// 꼬리표: 그날이 반납일이면 'due', 대여 중이면 'renting', 나머지는 'reserved'. 반납 → 대여 중 → 예약 순, 같은 종류는 시작이 빠른 순.
+function calendarDayItems(bookings, date, isLong = () => false) {
+  const at = day(date).getTime(), order = { due: 0, renting: 1, reserved: 2 };
+  return bookings.filter(b => ['RESERVED', 'WAITING', 'RENTING'].includes(b.status)).map(b => {
+    const rent = b.status === 'RENTING', long = !!isLong(b);
+    const first = day(long ? (rent ? b.end : b.start) : b.start).getTime(), last = day(long ? (rent ? b.end : b.start) : b.end).getTime();
+    if (first > at || last < at) return null;
+    return { booking: b, tag: day(b.end).getTime() === at ? 'due' : rent ? 'renting' : 'reserved' };
+  }).filter(Boolean).sort((a, b) => order[a.tag] - order[b.tag] || stamp(a.booking.start) - stamp(b.booking.start));
+}
+module.exports = { calendarDayItems, reservableSlots, whenText, noShowText, closedDay, openFor, closeFor, longTermEnd, demoOtpError, applySuspension, setSchoolDomains, getSchoolDomains, ACTIVE, HELD, validSchoolEmail, validDemoOtp, withdraw, restoreRetainedWarnings, archiveModel, dateKey, clone, stamp, iso, day, addDays, closeAt, nextFriday, followingFriday, addCalendarMonths, overlaps, hoursFor, slotsFor, availableCount, groupSlots, activeWarnings, suspended, reserve, cancelBooking, pickup, walkIn, walkInEndOptions, discoverDamage, reportBroken, returnUnit, extend, reconcile, invalidateBookings, reduceCapacity, correctNoShow, correctReturn, revokeWarning, notify, notifyAdmins, audit, findModel, findBooking, findUser, id };

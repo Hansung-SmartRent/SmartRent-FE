@@ -80,6 +80,7 @@ export function toLocalModel(m) {
     carryOut: !!m.carryOut,
     location: m.location || '',
     contact: m.contact || '',
+    spec: m.spec || '',
     operatingTime: m.todayHours ? `${m.todayHours.open}~${m.todayHours.close}` : '',
     todayHours: m.todayHours || null,
     thumbnailUrl: m.thumbnailUrl || null,
