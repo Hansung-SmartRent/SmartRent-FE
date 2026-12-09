@@ -100,7 +100,8 @@ function useAndroidPush(accountId, stateRef, update) {
 
   return useCallback(async () => {
     signingOut.current = true;
-    await pending.current;
+    // 알림 토큰 등록이 끝나길 기다리되 2초가 넘으면 그냥 로그아웃한다(등록이 멈추면 로그아웃 버튼이 영영 안 먹던 문제)
+    await Promise.race([pending.current, new Promise(resolve => setTimeout(resolve, 2000))]);
     await client.logout();
   }, []);
 }

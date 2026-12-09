@@ -15,9 +15,13 @@ export function createApiClient({ getSession, saveSession, clearSession, fetchIm
     const form = typeof FormData !== 'undefined' && body instanceof FormData;
     if (body !== undefined && !form) headers['Content-Type'] = 'application/json';
     let response;
+    // 서버가 답을 안 하면 요청이 끝없이 걸려 화면이 멈춘 듯 보인다. 30초가 지나면 연결 실패로 끝낸다
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 30000) : null;
     try {
       response = await fetchImpl(url.toString(), {
         method, headers, body: body === undefined ? undefined : form ? body : JSON.stringify(body),
+        ...(controller ? { signal: controller.signal } : {}),
       });
     } catch (cause) {
       // 인터넷이 끊기면 fetch가 영어 문장(Network request failed)을 던진다. 화면에는 한국어로 보인다
@@ -25,6 +29,8 @@ export function createApiClient({ getSession, saveSession, clearSession, fetchIm
       error.cause = cause;
       error.network = true;
       throw error;
+    } finally {
+      if (timer) clearTimeout(timer);
     }
     const json = response.status === 204 ? null : await response.json().catch(() => null);
     if (!response.ok || json?.success === false) {
@@ -77,7 +83,8 @@ export function createApiClient({ getSession, saveSession, clearSession, fetchIm
     if (options.auth === false) return send(path, options);
     const version = generation;
     let session = getSession();
-    if (!session?.accessToken) throw new Error('로그인이 필요합니다.');
+    // 화면은 로그인 상태인데 저장된 토큰이 없으면, 오류만 쌓이지 않게 로그인을 지워 로그인 화면으로 보낸다
+    if (!session?.accessToken) { if (session?.user) invalidate(); const error = new Error('다시 로그인해 주세요.'); error.status = 401; throw error; }
     let token = session.accessToken;
     if (session.accessTokenExpiresAt <= now()) token = await refresh();
     if (version !== generation) throw new Error('로그인 상태가 변경되었습니다.');
@@ -112,9 +119,13 @@ export function createApiClient({ getSession, saveSession, clearSession, fetchIm
   async function logout() {
     const version = generation;
     try {
-      if (getSession()?.refreshToken) await request('/api/v1/auth/logout', {
-        method: 'POST', body: session => ({ refreshToken: session.refreshToken, ...(session.pushToken ? { pushToken: session.pushToken } : {}) }),
-      });
+      // 서버에 로그아웃을 알리되 3초 안에 답이 없으면 기다리지 않고 이 기기 로그인을 지운다(서버가 안 받아도 로그아웃 버튼은 항상 동작)
+      if (getSession()?.refreshToken) await Promise.race([
+        request('/api/v1/auth/logout', {
+          method: 'POST', body: session => ({ refreshToken: session.refreshToken, ...(session.pushToken ? { pushToken: session.pushToken } : {}) }),
+        }).catch(() => {}),
+        new Promise(resolve => setTimeout(resolve, 3000)),
+      ]);
     } finally {
       if (version === generation) invalidate();
     }

@@ -68,7 +68,26 @@ export default function AssistantScreen({ navigation }) {
   const KEYBOARD_GAP = 0; // 키보드에 딱 붙인다
   const [keyboardUp, setKeyboardUp] = useState(false);
   const move = (to, duration) => Animated.timing(shift, { toValue: to, duration: duration || 250, easing: Easing.bezier(0.38, 0.7, 0.125, 1), useNativeDriver: true }).start();
-  const liftNow = () => { if (Platform.OS !== 'ios') return; setKeyboardUp(true); move(-(lastHeight.current + KEYBOARD_GAP), 250); };
+  const liftNow = () => { if (Platform.OS !== 'ios') return; setKeyboardUp(true); move(-(lastHeight.current + KEYBOARD_GAP), 250); setTimeout(() => { if (Keyboard.isVisible && !Keyboard.isVisible()) { setKeyboardUp(false); move(0, 200); } }, 450); }; // 하드웨어 키보드라 화면 키보드가 안 뜨면 되돌린다
+  // 안드로이드는 화면 끝까지 그리는 방식이라 키보드가 떠도 화면이 줄지 않는다. 화면을 밀지 않고, 키보드와 겹친 만큼 아래 여백을 줘서 대화 칸을 줄인다.
+  // 화면이 알아서 줄어드는 기기도 있으니 실제로 겹친 만큼만 준다.
+  const [androidPad, setAndroidPad] = useState(0);
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const show = Keyboard.addListener('keyboardDidShow', e => {
+      const top = e.endCoordinates?.screenY || 0;
+      if (top <= 0 || !rootRef.current) return;
+      rootRef.current.measureInWindow((x, y, w, h) => {
+        const overlap = y + h - top;
+        if (overlap <= 0) return;
+        setKeyboardUp(true);
+        setAndroidPad(overlap);
+        setTimeout(() => scroller.current?.scrollToEnd({ animated: true }), 80);
+      });
+    });
+    const hide = Keyboard.addListener('keyboardDidHide', () => { setKeyboardUp(false); setAndroidPad(0); });
+    return () => { show.remove(); hide.remove(); };
+  }, []);
   useEffect(() => {
     if (Platform.OS !== 'ios') return;
     // 한글 키보드는 추천 단어 줄이 나중에 붙어서 높이가 한 번 더 커진다. 바뀔 때마다 다시 맞춘다.
@@ -145,7 +164,7 @@ export default function AssistantScreen({ navigation }) {
   const flyParts = fly && (() => { const to = fly.to || fly, p = (a, b) => flyP.interpolate({ inputRange: [0, 1], outputRange: [a, b] }), end = !!fly.to;
     return { box: { left: p(fly.x, to.x), top: p(fly.y, to.y), width: p(fly.w, end ? AVATAR : fly.w), height: p(fly.h, end ? AVATAR : fly.h), borderRadius: p(0, end ? AVATAR / 2 : 0), backgroundColor: flyP.interpolate({ inputRange: [0, 1], outputRange: ['rgba(238,242,255,0)', end ? c.soft : 'rgba(238,242,255,0)'] }) },
       img: { width: p(fly.w, end ? CROP.width : fly.w), height: p(fly.h, end ? CROP.height : fly.h), left: p(0, end ? CROP.left : 0), top: p(0, end ? CROP.top : 0) } }; })();
-  return <Animated.View ref={rootRef} collapsable={false} onLayout={e => { rootWidth.current = e.nativeEvent.layout.width; }} style={[s.root, { transform: [{ translateY: shift }] }]}>
+  return <Animated.View ref={rootRef} collapsable={false} onLayout={e => { rootWidth.current = e.nativeEvent.layout.width; }} style={[s.root, { transform: [{ translateY: shift }] }, androidPad ? { paddingBottom: androidPad } : null]}>
     <ErrorBanner />
     <ScrollView ref={scroller} style={s.flex} contentContainerStyle={[s.thread, messages.length === 0 ? s.threadEmpty : s.threadChat]} keyboardShouldPersistTaps="handled">
       {messages.length === 0 && !hydrated ? null : messages.length === 0
